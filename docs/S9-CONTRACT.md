@@ -807,3 +807,53 @@ Each request's `items` is the same line shape, and `total` is the request total.
 - Otherwise: the total x the retainer percent, as before.
 
 On a request (no booking yet) it is still the total x the percent. Nothing for the store to change here; it is listed so the store and the messages agree.
+
+## 26. YouTube video on an item (Block Y1)
+
+Staff can paste a YouTube link on an item (Inventory > Items). The admin keeps only the video id and returns it on every public item shape as `youtubeVideoId`: a string of 11 characters, or `null` when the item has no video.
+
+### The catalog: `GET /api/items/public`
+
+```json
+{
+  "items": [
+    {
+      "id": "cma...",
+      "name": "360 Photo Booth",
+      "category": "Entertainment",
+      "price": 650,
+      "priceUnit": "per event",
+      "description": "A spinning video platform with an attendant.",
+      "photoUrl": "https://...",
+      "youtubeVideoId": "dQw4w9WgXcQ",
+      "hasUnits": true,
+      "addonGroups": []
+    },
+    {
+      "id": "cmb...",
+      "name": "Gold Chair",
+      "category": "Seating",
+      "price": 8,
+      "priceUnit": "each",
+      "description": null,
+      "photoUrl": null,
+      "youtubeVideoId": null,
+      "hasUnits": true,
+      "addonGroups": []
+    }
+  ]
+}
+```
+
+The same field is on each item line of `GET /api/packages/public` (`packages[].items[].youtubeVideoId`) and on the items in an Ask GO reply (`POST /api/recommend`, `items[].youtubeVideoId`).
+
+### What the store should do
+
+- Show the video under the item only when `youtubeVideoId` is not null.
+- Build the player address from the id, never from anything typed: `https://www.youtube-nocookie.com/embed/<youtubeVideoId>` (or `https://www.youtube.com/embed/<youtubeVideoId>`). The id is only letters, digits, `-` and `_`, so it is safe to put in the address as is.
+- A thumbnail without loading the player: `https://i.ytimg.com/vi/<youtubeVideoId>/hqdefault.jpg`.
+- A hidden item is not in any of these responses, so its video is never shown.
+
+### What the admin accepts
+
+`youtube.com/watch?v=<id>`, `youtu.be/<id>` and `youtube.com/shorts/<id>`, with or without `https://`, `www.` or `m.`, and with anything extra after it (a start time, a share code), which is dropped. Anything else (another site, a channel, a playlist, an embed link) is refused and nothing is saved. The store never sends this field.

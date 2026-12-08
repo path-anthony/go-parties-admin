@@ -57,6 +57,8 @@ export type Item = {
   notes: string | null;
   // Block A7: customer-facing, up to 240 characters.
   description: string | null;
+  // Block Y1: the id of the item's YouTube video, null when it has none.
+  youtubeVideoId: string | null;
   // Block A8: hidden from the store; still bookable by staff.
   hidden: boolean;
   // Block FIX1: null means the default (off for a per-guest item).

@@ -40,6 +40,7 @@ const PUBLIC_SELECT = {
           price: true,
           priceUnit: true,
           description: true,
+          youtubeVideoId: true,
           photoUrl: true,
           addonGroups: ADDON_GROUPS_INCLUDE.addonGroups,
         },
@@ -85,6 +86,8 @@ function publicPackage({ price, items, tag, guestNote, basePrice, ...pkg }: Row,
       price: item.price === null ? null : Number(item.price),
       priceUnit: item.priceUnit,
       description: item.description ?? null,
+      // Block Y1: the id of the item's YouTube video, null when it has none.
+      youtubeVideoId: item.youtubeVideoId ?? null,
       // So a cart row that came from a package shows the item's real
       // photo, the same as one added from the catalog.
       photoUrl: item.photoUrl,

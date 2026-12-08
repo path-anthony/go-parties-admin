@@ -145,6 +145,9 @@ function ItemDetail({
         <DescriptionField item={item} onSave={save} />
       </div>
       <div className="detail-field detail-field-span">
+        <YouTubeField item={item} onSave={save} />
+      </div>
+      <div className="detail-field detail-field-span">
         <span className="detail-field-label">Hidden from store</span>
         <label className="checkbox-label">
           <input type="checkbox" role="switch" aria-checked={item.hidden} checked={item.hidden} onChange={(e) => save({ hidden: e.target.checked })} />
@@ -922,6 +925,39 @@ function DescriptionField({ item, onSave }: { item: Item; onSave: (patch: Partia
       <span className="muted field-help">
         {draft.length} of {MAX_DESCRIPTION_LENGTH} characters
       </span>
+      {error && <span className="form-error">{error}</span>}
+    </label>
+  );
+}
+
+// Block Y1: an optional YouTube video for the item. Staff paste a link; the
+// server keeps the video id and refuses anything that is not a YouTube
+// video link. Saves on blur like the other fields; blank removes the video.
+const youTubeLinkFor = (videoId: string | null) => (videoId ? `https://www.youtube.com/watch?v=${videoId}` : "");
+export function YouTubeField({ item, onSave }: { item: Item; onSave: (patch: ItemPatch) => Promise<void> }) {
+  const saved = youTubeLinkFor(item.youtubeVideoId ?? null);
+  const [draft, setDraft] = useState(saved);
+  const [synced, setSynced] = useState(saved);
+  const [error, setError] = useState<string | null>(null);
+  if (saved !== synced) {
+    setSynced(saved);
+    setDraft(saved);
+  }
+  async function handleBlur() {
+    const next = draft.trim();
+    if (next === saved) return;
+    setError(null);
+    try {
+      await onSave({ youtubeLink: next === "" ? null : next });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That didn't save");
+    }
+  }
+  return (
+    <label>
+      <span className="detail-field-label">YouTube video link</span>
+      <input type="url" inputMode="url" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={handleBlur} aria-label={`YouTube video link for ${item.name}`} placeholder="https://www.youtube.com/watch?v=..." />
+      <span className="muted field-help">Paste a YouTube link. It shows on the store under this item.</span>
       {error && <span className="form-error">{error}</span>}
     </label>
   );
