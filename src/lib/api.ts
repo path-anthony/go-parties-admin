@@ -146,6 +146,8 @@ export function createItem(item: NewItem): Promise<Item & { unitCount: number }>
 
 export type ItemPatch = Partial<Pick<Item, "name" | "category" | "priceUnit" | "notes" | "photoUrl" | "skills" | "source" | "needsPriceReview" | "hidden" | "countsAgainstStock" | "maxPerDay">> & {
   price?: string | number | null;
+  // Block Y1: a pasted YouTube link; the server keeps only the video id.
+  youtubeLink?: string | null;
 };
 
 export function updateItem(id: string, patch: ItemPatch): Promise<Item> {

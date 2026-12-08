@@ -801,6 +801,8 @@ model Item {
   // Block A7: one or two customer-facing lines, up to 240 characters.
   // notes stay internal; this is what the storefront prints.
   description      String?
+  // Block Y1: the id of a YouTube video shown on the store under the item.
+  youtubeVideoId   String?  @map("youtube_video_id")
   // Block A8: hidden from the store. Stays in the admin and on existing
   // bookings; left out of every public response and refused at the hold.
   hidden           Boolean  @default(false)

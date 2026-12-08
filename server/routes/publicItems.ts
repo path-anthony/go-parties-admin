@@ -54,6 +54,7 @@ router.get("/public", availabilityLimiter, async (req, res) => {
         price: true,
         priceUnit: true,
         description: true,
+        youtubeVideoId: true,
         photoUrl: true,
         skills: true,
         countsAgainstStock: true,
