@@ -747,3 +747,10 @@ export function markLeadLost(id: string, reason: string, note: string | null): P
 export function reopenLead(id: string): Promise<{ status: string }> {
   return fetch(`/api/leads/${id}/reopen`, jsonRequest("POST", {})).then(asJson<{ status: string }>);
 }
+
+// Block M1: the customer list download (Owners only). Counts for the screen;
+// the file itself is a plain link to /api/contacts/export.csv.
+export type ContactFilter = "all" | "booked" | "leads";
+export type ContactSummary = { filter: ContactFilter; contacts: number; leftOut: { noEmail: number; optedOut: number }; sentence: string };
+export const getContactSummary = (filter: ContactFilter): Promise<ContactSummary> => fetch(`/api/contacts/summary?filter=${filter}`).then(asJson<ContactSummary>);
+export const contactsExportUrl = (filter: ContactFilter) => `/api/contacts/export.csv?filter=${filter}`;

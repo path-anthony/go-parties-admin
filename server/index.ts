@@ -31,6 +31,7 @@ import externalLeadsRouter from "./routes/externalLeads.js";
 import itemsRouter from "./routes/items.js";
 import leadStatusesRouter from "./routes/leadStatuses.js";
 import leadsRouter from "./routes/leads.js";
+import contactsRouter from "./routes/contacts.js";
 import packagesRouter from "./routes/packages.js";
 import publicItemsRouter from "./routes/publicItems.js";
 import publicPackagesRouter from "./routes/publicPackages.js";
@@ -163,6 +164,8 @@ app.use("/api/addon-groups", requireAuth, addonGroupsRouter);
 app.use("/api/crew", requireAuth, crewRouter);
 app.use("/api/skills", requireAuth, skillsRouter);
 app.use("/api/customers", requireAuth, customersRouter);
+// Block M1: the customer list download. Owners only (the router checks).
+app.use("/api/contacts", requireAuth, contactsRouter);
 // Contracts: the customer's side is public and reached by an unguessable
 // token; the admin's side is behind the session. Messages are the send
 // log. The automations and webhooks are n8n calling in, behind the shared
