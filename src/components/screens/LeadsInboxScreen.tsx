@@ -3,6 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { getInbox, getLeadStatuses } from "../../lib/api";
 import type { Inbox, InboxRow, InboxTabKey } from "../../lib/types";
 import { AddLeadForm } from "../AddLeadForm";
+import { DownloadContacts } from "../DownloadContacts";
+import { useIsOwner } from "../../lib/me";
 import { LeadPopup, type PopupTarget } from "../LeadPopup";
 
 // Block F3a. Leads is one inbox: everyone who might buy, wherever they came
@@ -40,6 +42,9 @@ export function LeadsInboxScreen() {
   const [statuses, setStatuses] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // Block M1: the customer list download, Owners only.
+  const isOwner = useIsOwner();
+  const [downloading, setDownloading] = useState(false);
   const [search, setSearch] = useState("");
 
   const load = useCallback(() => getInbox().then(setInbox), []);
@@ -100,7 +105,13 @@ export function LeadsInboxScreen() {
           <button type="button" className="btn-secondary" onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
             Add a lead
           </button>
+          {isOwner && (
+            <button type="button" className="btn-secondary" onClick={() => setDownloading((d) => !d)} aria-expanded={downloading} data-action="download-contacts">
+              Download contacts
+            </button>
+          )}
         </div>
+        {isOwner && downloading && <DownloadContacts onClose={() => setDownloading(false)} />}
         {adding && (
           <AddLeadForm
             statuses={statuses}
