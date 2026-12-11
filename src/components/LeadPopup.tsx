@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { useNavigate as useRouterNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 import { addLeadActivity, getDesignRequest, getInbox, getLeadActivity, getLeadDetail, logLeadContact, markLeadLost, reopenLead, sendLeadStoreLink, setLeadFollowUp, updateDesignRequest, updateLead } from "../lib/api";
@@ -69,10 +70,13 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 const KIND_LABEL: Record<string, string> = { call: "Call", text: "Text", email: "Email", status: "Change" };
 
 export function LeadPopup({ target, row, onClose, onChanged }: { target: PopupTarget; row?: InboxRow | null; onClose: () => void; onChanged: () => void }) {
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal modal-wide" role="dialog" aria-modal="true" aria-label={target.kind === "lead" ? "Lead" : "Storefront request"} onClick={(e) => e.stopPropagation()}>
-        {target.kind === "lead" ? <LeadBody key={target.id} id={target.id} row={row ?? null} onClose={onClose} onChanged={onChanged} /> : <RequestBody key={target.id} id={target.id} onClose={onClose} onChanged={onChanged} />}
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal modal-wide" role="dialog" aria-modal="true" aria-label={target.kind === "lead" ? "Lead" : "Storefront request"} {...dlg.dialogProps}>
+        {dlg.prompt}
+        {target.kind === "lead" ? <LeadBody key={target.id} id={target.id} row={row ?? null} onClose={dlg.requestClose} onChanged={onChanged} /> : <RequestBody key={target.id} id={target.id} onClose={dlg.requestClose} onChanged={onChanged} />}
       </div>
     </div>
   );
@@ -85,7 +89,7 @@ function Head({ title, sub, onClose }: { title: string; sub: string; onClose: ()
         <h2>{title}</h2>
         <span className="muted">{sub}</span>
       </div>
-      <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+      <button type="button" className="icon-btn" onMouseDown={(e) => e.preventDefault()} onClick={onClose} aria-label="Close">
         <X size={16} />
       </button>
     </div>

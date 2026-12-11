@@ -1,4 +1,5 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { SendMessageControls } from "./SendMessageControls";
 import { X } from "lucide-react";
 import { createCrewMember, updateCrewMember } from "../lib/api";
@@ -36,13 +37,6 @@ export function CrewModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   function set<K extends keyof CrewMemberInput>(key: K, value: CrewMemberInput[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -64,12 +58,15 @@ export function CrewModal({
     }
   }
 
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={member ? `Edit ${member.name}` : "New crew member"} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={member ? `Edit ${member.name}` : "New crew member"} {...dlg.dialogProps}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>{member ? member.name : "New crew member"}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" {...dlg.closeButtonProps} aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -141,7 +138,7 @@ export function CrewModal({
               <button type="submit" className="btn-primary" disabled={saving}>
                 {saving ? "Saving…" : member ? "Save changes" : "Add crew member"}
               </button>
-              <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
+              <button type="button" className="btn-secondary" onClick={dlg.requestClose} disabled={saving}>
                 Cancel
               </button>
             </div>

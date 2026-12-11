@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { isInactiveStage } from "../lib/bookingStatus";
 import { X } from "lucide-react";
 import { getGig } from "../lib/api";
@@ -32,13 +33,6 @@ export function GigModal({ gig: summary, onClose, onChanged }: { gig: Gig; onClo
     };
   }, [summary.id]);
 
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   function apply(detail: GigDetail) {
     setGig(detail);
@@ -63,15 +57,18 @@ export function GigModal({ gig: summary, onClose, onChanged }: { gig: Gig; onClo
   const g = gig ?? summary;
   const cancelled = g.status === "Cancelled";
 
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={`Gig: ${g.itemName}`} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={`Gig: ${g.itemName}`} {...dlg.dialogProps}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>
             {g.itemName}
             <span className={`${gigPillClass(g.status)} booking-pill`}>{g.status}</span>
           </h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" {...dlg.closeButtonProps} aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -127,7 +124,7 @@ export function GigModal({ gig: summary, onClose, onChanged }: { gig: Gig; onClo
 
         <div className="modal-foot">
           <span className="muted">Changes save as you go.</span>
-          <button type="button" className="btn-primary" onClick={onClose}>
+          <button type="button" className="btn-primary" onClick={dlg.requestClose}>
             Done
           </button>
         </div>

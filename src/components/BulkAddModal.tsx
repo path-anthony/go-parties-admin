@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { X } from "lucide-react";
 import { importBulkItems, previewBulkItems } from "../lib/api";
 import type { BulkPreview, BulkSummary } from "../lib/types";
@@ -18,13 +19,6 @@ export function BulkAddModal({ onClose, onImported }: { onClose: () => void; onI
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape" && !busy) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, busy]);
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
@@ -62,12 +56,15 @@ export function BulkAddModal({ onClose, onImported }: { onClose: () => void; onI
 
   const bad = preview ? preview.rows.filter((r) => r.problems.length > 0) : [];
 
+  // Block BUG-ITEM: a real outside click only; nothing closes it while it imports.
+  const dlg = useDialogClose({ onClose, disabled: busy });
   return (
-    <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Bulk add items" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Bulk add items" {...dlg.dialogProps}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>Bulk add items</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" disabled={busy}>
+          <button type="button" className="icon-btn" {...dlg.closeButtonProps} aria-label="Close" disabled={busy}>
             <X size={16} />
           </button>
         </div>
@@ -168,7 +165,7 @@ export function BulkAddModal({ onClose, onImported }: { onClose: () => void; onI
               <button type="button" className="btn-primary" disabled={busy || preview.creatable === 0} onClick={handleImport}>
                 {busy ? "Adding…" : `Add ${preview.creatable} ${preview.creatable === 1 ? "item" : "items"}`}
               </button>
-              <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>
+              <button type="button" className="btn-secondary" disabled={busy} onClick={dlg.requestClose}>
                 Cancel
               </button>
             </div>
@@ -200,7 +197,7 @@ export function BulkAddModal({ onClose, onImported }: { onClose: () => void; onI
               </>
             )}
             <div className="form-actions">
-              <button type="button" className="btn-primary" onClick={onClose}>
+              <button type="button" className="btn-primary" onClick={dlg.requestClose}>
                 Done
               </button>
             </div>
