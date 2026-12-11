@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { useDialogClose } from "../../lib/useDialogClose";
 import { Sparkles, X } from "lucide-react";
 import {
   createPackage,
@@ -280,13 +281,6 @@ function PackageModal({
     }
   }
 
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   function set<K extends keyof PackageInput>(key: K, value: PackageInput[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -335,12 +329,15 @@ function PackageModal({
 
   const uploaded = isUploadedPhoto(form.photoUrl || null);
 
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={pkg ? `Edit ${pkg.name}` : "New package"} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={pkg ? `Edit ${pkg.name}` : "New package"} {...dlg.dialogProps}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>{pkg ? "Edit package" : "New package"}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" {...dlg.closeButtonProps} aria-label="Close">
             <X size={16} />
           </button>
         </div>

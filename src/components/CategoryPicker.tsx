@@ -76,7 +76,11 @@ export function CategoryPicker({
             setOpen(true);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setOpen(false);
+            if (e.key === "Escape" && open) {
+              // Closes only the list; the popup around it stays open.
+              e.preventDefault();
+              setOpen(false);
+            }
             if (e.key === "Enter") {
               e.preventDefault();
               // Enter takes the exact match, else the single remaining

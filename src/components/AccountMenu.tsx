@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { KeyRound, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { AUTH_EXPIRED_EVENT, changePassword, logout, twoStepConfirm, twoStepDisable, twoStepSetup } from "../lib/api";
 import { useMe } from "../lib/me";
@@ -83,9 +84,12 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal modal-narrow" role="dialog" aria-modal="true" aria-label="Change password" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <form className="modal modal-narrow" role="dialog" aria-modal="true" aria-label="Change password" {...dlg.dialogProps} onSubmit={submit}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>Change password</h2>
         </div>
@@ -115,7 +119,7 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
               {busy ? "Saving…" : "Change password"}
             </button>
           )}
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={dlg.requestClose}>
             {done ? "Close" : "Cancel"}
           </button>
         </div>
@@ -168,9 +172,12 @@ function TwoStepDialog({ enabled, onClose }: { enabled: boolean; onClose: () => 
     }
   }
 
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal modal-narrow" role="dialog" aria-modal="true" aria-label="Two-step sign-in" onClick={(e) => e.stopPropagation()} onSubmit={enabled ? disable : confirm}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <form className="modal modal-narrow" role="dialog" aria-modal="true" aria-label="Two-step sign-in" {...dlg.dialogProps} onSubmit={enabled ? disable : confirm}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>Two-step sign-in</h2>
         </div>
@@ -230,7 +237,7 @@ function TwoStepDialog({ enabled, onClose }: { enabled: boolean; onClose: () => 
               {busy ? "Checking…" : "Turn on"}
             </button>
           )}
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={dlg.requestClose}>
             {backupCodes || offDone ? "Done" : "Cancel"}
           </button>
         </div>

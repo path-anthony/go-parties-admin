@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { X } from "lucide-react";
 import { getMessageTemplates, previewMessageTemplate, resetMessageTemplate, saveMessageTemplate, setMessageEnabled } from "../lib/api";
 import { countSms } from "../lib/sms";
@@ -140,13 +141,6 @@ function TemplateModal({ trigger, tokens, onClose, onChanged }: { trigger: Messa
     setPreview(null);
   }
 
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape" && !(e.target instanceof HTMLElement && e.target.matches("input, textarea, select"))) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   // Live preview, a moment after typing stops.
   useEffect(() => {
@@ -189,6 +183,8 @@ function TemplateModal({ trigger, tokens, onClose, onChanged }: { trigger: Messa
     setMessage(null);
     try {
       setMessage(await action());
+      // Saved (or reset, or a test sent): nothing on screen is unsaved now.
+      dlg.markSaved();
       await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
@@ -197,12 +193,15 @@ function TemplateModal({ trigger, tokens, onClose, onChanged }: { trigger: Messa
     }
   }
 
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose, mode: "form" });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={trigger.label} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={trigger.label} {...dlg.dialogProps}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>{trigger.label}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" {...dlg.closeButtonProps} aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -291,7 +290,7 @@ function TemplateModal({ trigger, tokens, onClose, onChanged }: { trigger: Messa
           >
             Reset to default
           </button>
-          <button type="button" className="btn-secondary" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={dlg.requestClose}>
             Close
           </button>
         </div>

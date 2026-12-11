@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { X } from "lucide-react";
 import { checkStaffAddress, createStaffBooking, getAvailableItems, getInbox, getItems, getPackages, previewStaffBooking, searchCustomers } from "../lib/api";
 import { deltaLabel } from "../lib/addons";
@@ -103,13 +104,6 @@ export function NewBookingModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent) {
-      if (e.key === "Escape" && !(e.target instanceof HTMLElement && e.target.matches("input, textarea, select"))) onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   // Everything in the catalog (to say what is not free) and the packages.
   useEffect(() => {
@@ -382,12 +376,15 @@ export function NewBookingModal({
   const shownCustomers = query.trim().length < 2 ? [] : customers;
   const current = STEPS[step - 1];
 
+  // Block BUG-ITEM: a real outside click only, and ask before losing an edit.
+  const dlg = useDialogClose({ onClose, mode: "form" });
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal new-booking" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal new-booking" role="dialog" aria-modal="true" aria-label={title} {...dlg.dialogProps}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" {...dlg.closeButtonProps} aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -805,7 +802,7 @@ export function NewBookingModal({
                 Back
               </button>
             )}
-            <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
+            <button type="button" className="btn-secondary" onClick={dlg.requestClose} disabled={busy}>
               Cancel
             </button>
           </div>

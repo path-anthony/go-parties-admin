@@ -1,4 +1,5 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
+import { useDialogClose } from "../lib/useDialogClose";
 import { Trash2, X } from "lucide-react";
 import {
   createAddon,
@@ -59,34 +60,17 @@ export function ItemModal({
   onUnitUpdated: (unit: Unit) => void;
   onDeleted: (item: Item, result: ItemDeleteResult) => void;
 }) {
-  useEffect(() => {
-    function onKey(e: globalThis.KeyboardEvent) {
-      if (e.key !== "Escape") return;
-      // In a field, Escape leaves the field (which saves it) rather than
-      // closing the popup out from under an edit. A second Escape closes.
-      const target = e.target;
-      if (target instanceof HTMLElement && target.matches("input, textarea, select")) {
-        target.blur();
-        return;
-      }
-      onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  // Block BUG-ITEM: closes only on a real outside click, and asks before
+  // throwing away a field that is being typed in (see useDialogClose).
+  const dlg = useDialogClose({ onClose });
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={item ? `Edit ${item.name}` : "New item"}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div className="modal-backdrop" {...dlg.backdropProps}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={item ? `Edit ${item.name}` : "New item"} {...dlg.dialogProps}>
+        {dlg.prompt}
         <div className="modal-head">
           <h2>{item ? item.name : "New item"}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-btn" {...dlg.closeButtonProps} aria-label="Close">
             <X size={16} />
           </button>
         </div>
@@ -98,7 +82,7 @@ export function ItemModal({
             <AddonsSection item={item} onItemUpdated={onItemUpdated} />
             <div className="modal-foot">
               <div className="form-actions">
-                <button type="button" className="btn-primary" onClick={onClose}>
+                <button type="button" className="btn-primary" onClick={dlg.requestClose}>
                   Done
                 </button>
                 <span className="muted">Changes save as you go.</span>
@@ -108,7 +92,7 @@ export function ItemModal({
           </>
         ) : (
           <>
-            <AddItemForm categories={categories} skillNames={skills} onAdded={onCreated} onCancel={onClose} />
+            <AddItemForm categories={categories} skillNames={skills} onAdded={onCreated} onCancel={dlg.requestClose} />
             <div className="modal-section">
               <span className="detail-field-label">Add-ons</span>
               <p className="muted">Add the item first. Its add-on groups and options are set up right after, here.</p>
