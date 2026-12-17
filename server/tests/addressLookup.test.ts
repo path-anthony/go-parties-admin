@@ -133,6 +133,10 @@ before(async () => {
   await prisma.customer.deleteMany({ where: { accountId, email: { startsWith: "zz-a9-" } } });
   await prisma.addressLookup.deleteMany({});
   await prisma.usageCounter.deleteMany({ where: { key: "maps_lookup" } });
+  // Block LAUNCH1: the delivery area's ZIP center is known, so the Google
+  // calls counted here are address lookups only.
+  const acc = await prisma.account.findUniqueOrThrow({ where: { id: accountId }, select: { deliveryCenterZip: true } });
+  await prisma.account.update({ where: { id: accountId }, data: { deliveryCenterLat: 41.724, deliveryCenterLng: -72.83, deliveryCenterForZip: acc.deliveryCenterZip } });
   const item = await prisma.item.create({ data: { accountId, name: `${ZZ} A9 Bounce House`, category: "Inflatables", price: 200, units: { create: [{ label: "A9-1" }, { label: "A9-2" }, { label: "A9-3" }, { label: "A9-4" }, { label: "A9-5" }, { label: "A9-6" }] } } });
   made.items.push(item.id);
   small = item.id;

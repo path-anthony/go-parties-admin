@@ -52,6 +52,15 @@ model Account {
   // page (<store>/pay/<token>) instead of the admin address.
   payLinksOpenStorefront    Boolean  @default(false) @map("pay_links_open_storefront")
   maxItemsPerBooking        Int      @default(40) @map("max_items_per_booking")
+  // Block LAUNCH1: the delivery area. A straight line from the center of
+  // this ZIP to the event address; at or under the radius is inside. The
+  // ZIP's center is looked up once and kept with the ZIP it belongs to.
+  deliveryRadiusMiles       Int      @default(60) @map("delivery_radius_miles")
+  deliveryCenterZip         String   @default("06032") @map("delivery_center_zip")
+  deliveryCenterLat         Float?   @map("delivery_center_lat")
+  deliveryCenterLng         Float?   @map("delivery_center_lng")
+  deliveryCenterForZip      String?  @map("delivery_center_for_zip")
+  deliveryOutsideMessage    String   @default("It looks like you're outside of our delivery radius, but we have your party and would love to connect you with one of our partners in your area. Can you please reach out to us at {{phone}}?") @map("delivery_outside_message")
   policyDraftText           String?  @map("policy_draft_text")
   policyDraftAt             DateTime? @map("policy_draft_at")
   policyDraftByName         String?  @map("policy_draft_by_name")
@@ -526,6 +535,11 @@ model Booking {
   addressCheckReason       String?   @map("address_check_reason")
   addressCheckedAt         DateTime? @map("address_checked_at")
   addressCheckedByName     String?   @map("address_checked_by_name")
+  // Block LAUNCH1: the straight-line miles from the delivery center to the
+  // event address, and whether that is inside, outside or unknown (no point
+  // to measure). Null on bookings made before the delivery area existed.
+  deliveryMiles            Float?    @map("delivery_miles")
+  deliveryArea             String?   @map("delivery_area")
   // A Stripe dispute was opened on one of this booking's payments.
   disputeFlaggedAt         DateTime? @map("dispute_flagged_at")
   disputeNote              String?   @map("dispute_note")
@@ -803,6 +817,9 @@ model Item {
   description      String?
   // Block Y1: the id of a YouTube video shown on the store under the item.
   youtubeVideoId   String?  @map("youtube_video_id")
+  // Block LAUNCH1: who the item suits: all_ages, kids, teens_adults or
+  // adults_only. Ask GO never offers an adults_only item for a kids party.
+  audience         String   @default("all_ages")
   // Block A8: hidden from the store. Stays in the admin and on existing
   // bookings; left out of every public response and refused at the hold.
   hidden           Boolean  @default(false)
@@ -1071,6 +1088,10 @@ model DesignRequest {
   // Block F2: why it went to review, as a sentence staff read
   // ("Wedding total is $5,000 or more").
   reviewReason             String?  @map("review_reason")
+  // Block LAUNCH1: as on bookings. "outside" means it came here because the
+  // event is outside the delivery area.
+  deliveryMiles            Float?   @map("delivery_miles")
+  deliveryArea             String?  @map("delivery_area")
   // Block F2: everything the customer gave at checkout, kept so nothing is
   // lost while the order waits: the exact place, its point, the setup pin
   // and notes, the "same as my home address" tick and the guest count.

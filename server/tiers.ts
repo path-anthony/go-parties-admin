@@ -1,3 +1,4 @@
+import { outsideReason } from "./deliveryAreaRules.js";
 import { reviewDecision, type ReviewReason, type ReviewRules } from "./review.js";
 
 // Block T1, changed in Block F2. Which path an order takes. Pure; the route
@@ -22,6 +23,9 @@ export type TierInput = {
   packageOccasions?: string[];
   // Any item in the cart needs crew.
   crewed: boolean;
+  // Block LAUNCH1: miles to the event when it is outside the delivery area
+  // (null or absent when inside or not measured).
+  outsideMiles?: number | null;
 };
 
 export type TierReason = ReviewReason | "over-contract-threshold" | "crewed";
@@ -38,6 +42,11 @@ export function baseTier(input: Pick<TierInput, "total" | "crewed">, rules: Pick
 
 export function decideTier(input: TierInput, rules: TierRules): { tier: Tier; reasons: TierReason[]; reviewReason: string | null } {
   const review = reviewDecision({ total: input.total, occasion: input.occasion, packageOccasions: input.packageOccasions, rules: rules.review });
+  // Block LAUNCH1: outside the delivery area is always a request for staff.
+  if (typeof input.outsideMiles === "number") {
+    const sentence = [outsideReason(input.outsideMiles), review.sentence].filter(Boolean).join(". ");
+    return { tier: 3, reasons: ["outside-area", ...review.reasons], reviewReason: sentence };
+  }
   if (review.reasons.length > 0) return { tier: 3, reasons: review.reasons, reviewReason: review.sentence };
   return { ...baseTier(input, rules), reviewReason: null };
 }

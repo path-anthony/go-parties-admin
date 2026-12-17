@@ -62,6 +62,9 @@ export async function getSettings(accountId: string) {
       holdReminderEmails: true,
       payLinksOpenStorefront: true,
       maxItemsPerBooking: true,
+      deliveryRadiusMiles: true,
+      deliveryCenterZip: true,
+      deliveryOutsideMessage: true,
     },
   });
   return {
@@ -123,6 +126,10 @@ export async function getSettings(accountId: string) {
     payLinksOpenStorefront: account.payLinksOpenStorefront,
     // Block FIX1: the most items one hold or price check may carry.
     maxItemsPerBooking: account.maxItemsPerBooking,
+    // Block LAUNCH1: the delivery area.
+    deliveryRadiusMiles: account.deliveryRadiusMiles,
+    deliveryCenterZip: account.deliveryCenterZip,
+    deliveryOutsideMessage: account.deliveryOutsideMessage,
   };
 }
 

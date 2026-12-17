@@ -15,7 +15,7 @@ import express from "express";
 import { getDefaultAccount } from "../account.js";
 import { MAX_SUGGESTION_WORDS, audienceOf, cleanSuggestions, fitsAudience, starterPrompts } from "../askSuggestions.js";
 import { prisma } from "../db.js";
-import recommendRouter, { buildSystem, setAskGoModel } from "../routes/recommend.js";
+import recommendRouter, { MAX_MESSAGES, buildSystem, setAskGoModel } from "../routes/recommend.js";
 
 if (!/zz_scratch/.test(process.env.DATABASE_URL ?? "")) throw new Error("askSuggestions.test.ts runs only against a throwaway database (name containing zz_scratch)");
 
@@ -91,7 +91,8 @@ test("the prompt tells the model how to write them, and the rules for picking it
   assert.match(text, /plausible answers to that exact question/);
   assert.match(text, /Never mention kids, children or parents for an adult party/);
   assert.match(text, /6 words or fewer/);
-  assert.match(text, /The bar for ready is exactly three signals/);
+  // Block LAUNCH1 replaced the three-signal rule with up to three follow-up questions.
+  assert.match(text, /AT MOST THREE in the whole conversation/);
   assert.match(text, /You may only recommend items by the exact id given in the catalog below/);
   assert.ok(!text.includes(EM));
 });
@@ -191,7 +192,8 @@ test("missing or malformed suggestions are an empty list, the reply still goes o
 });
 
 test("a reply that spends nothing still has the field, empty", async () => {
-  const long = Array.from({ length: 11 }, (_, i) => ({ role: i % 2 === 0 ? "user" : "assistant", content: `message ${i}` }));
+  // Block LAUNCH1: one message over the limit (30 now).
+  const long = Array.from({ length: MAX_MESSAGES + 1 }, (_, i) => ({ role: i % 2 === 0 ? "user" : "assistant", content: `message ${i}` }));
   seen = [];
   const r = await ask(long);
   assert.equal(r.status, 200);

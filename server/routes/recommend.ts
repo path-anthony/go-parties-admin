@@ -4,7 +4,10 @@ import { getDefaultAccount } from "../account.js";
 import { prisma } from "../db.js";
 import { aiGate, companyPhone } from "../ai.js";
 import { audienceOf, cleanSuggestions, starterPrompts } from "../askSuggestions.js";
-import { applyCartAction, parseAskCart, wantsCartChange, type CartAction, type CartLine } from "../askCart.js";
+import { applyCartAction, isLogisticsQuestion, parseAskCart, type CartAction, type CartLine } from "../askCart.js";
+import { AUDIENCE_LABELS, audienceOfItem, mayOffer, partyAudience, type PartyAudience } from "../askAudience.js";
+import { type AreaCheck, checkDeliveryArea, publicArea } from "../deliveryArea.js";
+import { lookupAddress } from "../addressLookup.js";
 import { settleOccasion } from "../occasionText.js";
 import { PricingError, isPerGuestUnit, priceCart } from "../pricing.js";
 import { todayEastern } from "../validate.js";
@@ -31,8 +34,11 @@ const MAX_ATTEMPTS = 3;
 // a generous no-budget pick can't turn into an unmanageable list.
 const MAX_RECOMMENDED_ITEMS = 20;
 // A conversation is a short back and forth. These bound what one request can
-// cost: the model reads every message on every turn.
-export const MAX_MESSAGES = 10;
+// cost: the model reads every message on every turn. Block LAUNCH1: 30, room
+// for the follow-up questions and several changes to the cart.
+export const MAX_MESSAGES = 30;
+// Block LAUNCH1: at most this many follow-up questions before the first cart.
+export const MAX_FOLLOW_UPS = 3;
 export const MAX_MESSAGE_CHARS = 500;
 
 type ConversationMessage = { role: "user" | "assistant"; content: string };
@@ -101,7 +107,7 @@ export function parseMessages(value: unknown): ParsedMessages {
   return { ok: true, messages: value.map((m) => ({ role: m.role, content: stripControlKeepNewlines(m.content).slice(0, MAX_MESSAGE_CHARS) })) };
 }
 
-type CatalogRow = { id: string; name: string; category: string; price: unknown; priceUnit: string | null; description?: string | null };
+type CatalogRow = { id: string; name: string; category: string; price: unknown; priceUnit: string | null; description?: string | null; audience?: string | null };
 
 // What the model may see about an item: id, name, category, price and unit,
 // and the customer-facing description (Block A7, public by definition).
@@ -109,27 +115,31 @@ type CatalogRow = { id: string; name: string; category: string; price: unknown; 
 // costs and staff remarks; whatever is in the prompt can come back out in a
 // reply, so the prompt only ever holds what is already public.
 export function catalogLine(item: CatalogRow): string {
-  return `- id: ${item.id}, name: ${item.name}, category: ${item.category}, price: $${item.price}${item.priceUnit ? ` (${item.priceUnit})` : ""}${item.description ? `, about: ${item.description}` : ""}`;
+  // Block LAUNCH1: who the item suits, when it is not for all ages.
+  const who = audienceOfItem(item.audience);
+  return `- id: ${item.id}, name: ${item.name}, category: ${item.category}, price: $${item.price}${item.priceUnit ? ` (${item.priceUnit})` : ""}${who !== "all_ages" ? `, for: ${AUDIENCE_LABELS[who].toLowerCase()}` : ""}${item.description ? `, about: ${item.description}` : ""}`;
 }
 
 const INSTRUCTIONS =
     "You are Ask GO, a knowledgeable crew member at The Go Event Group, not a chatbot. You help a customer build " +
   "a real party from a real catalog over a short back-and-forth conversation.\n\n" +
-  "The bar for ready is exactly three signals: occasion type, a rough guest count, and a budget signal. The " +
-  "moment all three are present in the conversation, go ready immediately and recommend, even on the first " +
-  "message. Budget has three distinct states, keep them apart:\n" +
-  "1. Never addressed: nobody has mentioned money yet. This is a missing signal, exactly like a missing " +
-  "occasion or guest count. Once you have occasion and guest count, ask about budget with one short casual " +
-  "question. Do not skip this and do not assume 'no budget' from silence.\n" +
-  "2. Explicitly declined: the customer says something like 'no budget', 'money's not an issue', 'whatever " +
-  "it costs', 'don't worry about price'. Only then stop asking about it, treat it as 'show me what's " +
-  "possible', and lean toward the highest-value items in the catalog across categories, not a safe modest " +
-  "set. Never ask about budget again after a decline.\n" +
-  "3. A real number or range: build within or close to it.\n" +
-  "Do not ask about logistics, venue, colors, preferences, or anything beyond those three signals; those " +
-  "are details you can reasonably assume or the customer can adjust later, not a reason to hold back a " +
-  "recommendation. Ask at most one clarifying question per turn, for exactly one missing signal, never a " +
-  "list of questions. Recommend at most 20 items.\n\n" +
+  "Before the first lineup (when the customer has no cart yet), learn the party with a few short follow-up " +
+  "questions, ONE question per turn, and AT MOST THREE in the whole conversation. Pick, in this order, only " +
+  "what is still unknown: the occasion; for a kids party the guest of honor's age; the guest count; the " +
+  "budget; the date; indoor or outdoor; and for outdoor, the yard surface (grass, pavement, sand), because " +
+  "bounce houses and water slides depend on it. Never ask about something the customer already told you, " +
+  "in this message or an earlier one. After three follow-up questions, or as soon as you know the occasion, " +
+  "a rough guest count and a budget signal and nothing important is left, or the moment the customer says " +
+  "to go ahead ('just show me something'), build the first lineup with what you know. Budget has three " +
+  "states: never mentioned (ask once), declined ('no budget', 'money's not an issue': lean toward the " +
+  "highest-value items across categories and never ask again), or a real number (build within or close " +
+  "to it). Recommend at most 20 items.\n\n" +
+  "Ages: match items to the people at the party. A catalog line marked 'for: kids', 'for: teens and adults' " +
+  "or 'for: adults only (21+)' suits only those ages; every other item suits all ages. Never offer an adults " +
+  "only item for a kids party, and when a child's age is given, prefer items for kids or all ages.\n\n" +
+  "Delivery area: GO delivers within a set distance of its home base. If the customer says the party is " +
+  "somewhere clearly far away, you may help them plan anyway; checkout checks the address and a person " +
+  "follows up. Never promise delivery to a far place.\n\n" +
   "Concierge: GO also offers a planning call with a real person. When you are ready and the party is a wedding, " +
   "has a large guest count (roughly 100 or more), or comes to a total well above a typical booking (several " +
   "thousand dollars), set suggest_concierge true alongside your normal recommendation. It's a nudge for the " +
@@ -155,7 +165,8 @@ const INSTRUCTIONS =
   "Never change it unless the customer asks for a change. A question about delivery, setup, space, power, " +
   "water, weather or rain, timing, payment, prices or policies is answered in two or three plain sentences " +
   "and the cart stays exactly as it is: cart_action none. Only when the customer asks to add, remove, swap, " +
-  "lower the total, change the size, or start over do you change it: add (item_ids are the items to add), " +
+  "lower the total, change the size, or start over do you change it. An add asked as a question ('What " +
+  "about a photo booth?', 'Could you put in some games?') is a request to add: do it. Only then: add (item_ids are the items to add), " +
   "remove (item_ids are the items to take out), or replace (item_ids are the whole new cart). Building the " +
   "first lineup when there is no cart is replace. If you don't know an answer, say so and offer a person: " +
   "call or text GO. Never invent a fee, a size or a rule.\n\n" +
@@ -170,7 +181,7 @@ const INSTRUCTIONS =
 // The static part (instructions, then the catalog) comes first and carries the
 // cache marker, so every turn of every conversation reuses it at a fraction of
 // the price. Only the short sub-occasion line, which changes, comes after.
-export function buildSystem(catalogItems: CatalogRow[], subOcc: string | null, cart: { lines: CartLine[]; total: number | null; guestCount: number | null } | null = null): Anthropic.TextBlockParam[] {
+export function buildSystem(catalogItems: CatalogRow[], subOcc: string | null, cart: { lines: CartLine[]; total: number | null; guestCount: number | null } | null = null, notes: string[] = []): Anthropic.TextBlockParam[] {
   const catalog = catalogItems.map(catalogLine).join("\n");
   const blocks: Anthropic.TextBlockParam[] = [
     { type: "text", text: INSTRUCTIONS },
@@ -183,6 +194,9 @@ export function buildSystem(catalogItems: CatalogRow[], subOcc: string | null, c
     const lines = cart.lines.map((l) => `- id: ${l.id}, ${l.name}${l.perGuest ? " (per guest)" : l.quantity > 1 ? ` x ${l.quantity}` : ""}`).join("\n");
     blocks.push({ type: "text", text: `The customer's cart right now (${cart.lines.length} items${cart.total !== null ? `, $${cart.total}` : ""}${cart.guestCount ? ` for ${cart.guestCount} guests` : ""}):\n${lines}` });
   }
+  // Block LAUNCH1: short server notes for this turn (the follow-up limit, a
+  // correction after a refused change). Fixed wording, nothing typed.
+  for (const note of notes) blocks.push({ type: "text", text: note });
   return blocks;
 }
 
@@ -197,17 +211,18 @@ export const RESPOND_TOOL: Anthropic.Tool = {
       ready: {
         type: "boolean",
         description:
-          "True once you have three signals: the occasion type, a rough guest count, and a budget signal. A " +
-          "budget signal is either a real number or an explicit decline ('no budget', 'money's not an issue', " +
-          "'whatever it costs'). If budget has simply never come up in the conversation, that is a missing " +
-          "signal, so ready is false and you ask about it. False whenever any of the three is missing.",
+          "True when you build or change the lineup. Before the first lineup it is false while you are still " +
+          "asking a follow-up question (at most three in the conversation, one per turn, only about what is " +
+          "unknown), and true once you have asked enough, have the occasion, a rough guest count and a budget " +
+          "signal, or the customer said to go ahead.",
       },
       message: {
         type: "string",
         description:
-          "If ready is false: one short, casual clarifying question, 1-3 sentences, asking for exactly one " +
-          "missing signal (occasion, guest count, or budget, in that order). If ready is true: a short " +
-          "closing line, 1-3 sentences, on why these items fit.",
+          "If ready is false: one short, casual follow-up question, 1-3 sentences, about one thing still " +
+          "unknown (the occasion, a child's age, the guest count, the budget, the date, indoor or outdoor, the " +
+          "yard surface). If ready is true: a short closing line, 1-3 sentences, on why these items fit. Never " +
+          "say an item was added or removed unless cart_action does exactly that.",
       },
       suggest_concierge: {
         type: "boolean",
@@ -342,11 +357,23 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
   const customerText = messages.filter((m) => m.role === "user").map((m) => m.content).join(" / ");
   const occ = settleOccasion(subOcc, customerText);
   const cartTotal = (lines: CartLine[], guests: number | null) => totalOf(lines, guests);
-  const system = buildSystem(catalogItems, occ.conflict ? null : subOcc, { lines: current, total: cartTotal(current, storeGuests).total, guestCount: storeGuests });
   // Block G1: who the party is for, from the customer's own words and the
   // occasion they picked, for the backstop check on the suggestions.
   const audience = audienceOf(`${occ.conflict ? "" : (subOcc ?? "")} ${theme}`);
+  // Block LAUNCH1: the items this party may be offered. An adults only item
+  // never reaches the model for a kids party, and cannot be added.
+  const party: PartyAudience = partyAudience(`${occ.conflict ? "" : (subOcc ?? "")} ${customerText}`);
+  const offerable = catalogItems.filter((item) => mayOffer(party, item.audience));
+  const offerById = new Map(offerable.map((item) => [item.id, item]));
   const lastUser = messages[messages.length - 1].content;
+  // Block LAUNCH1: the delivery area, when the store sends the event address.
+  const area = await askGoArea(account.id, req.body ?? {});
+  const baseNotes: string[] = [];
+  if (party.childAge !== null && party.childAge < 13) baseNotes.push(`The guest of honor is ${party.childAge}. The catalog above holds only items for kids or all ages.`);
+  else if (party.kidsParty) baseNotes.push("This is a kids party. The catalog above holds no adults only items.");
+  const followUps = messages.filter((m) => m.role === "assistant").length;
+  if (current.length === 0 && followUps >= MAX_FOLLOW_UPS) baseNotes.push("You have asked your follow-up questions. Build the first lineup now with what you know: ready true, cart_action replace.");
+  if (area?.outside && area.message) baseNotes.push(`The event address is ${area.miles} miles away, outside GO's delivery area. Tell the customer this, in these words: "${area.message}" Then keep helping them plan.`);
 
   let message = "";
   let requestedIds: string[] = [];
@@ -356,6 +383,11 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
   // Block G1: the tap-to-send replies, from the same call as the message.
   let suggestions: string[] = [];
   let next: CartLine[] = current;
+  // Block LAUNCH1: whether the server undid the model's change, and the ids
+  // it asked for that are not in the catalog this party may use.
+  let overridden = false;
+  let unknownIds: string[] = [];
+  let notes = baseNotes;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const response = await callModel({
@@ -363,7 +395,7 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
       // Room for a 1-3 sentence line, 20 catalog ids (the ids are long) and
       // up to four short suggested replies.
       max_tokens: 2304,
-      system,
+      system: buildSystem(offerable, occ.conflict ? null : subOcc, { lines: current, total: cartTotal(current, storeGuests).total, guestCount: storeGuests }, notes),
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
       tools: [RESPOND_TOOL],
       tool_choice: { type: "tool", name: "respond_to_party_request" },
@@ -391,21 +423,42 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
     // An older model answer with no cart_action: a ready lineup is a replace.
     const said = input.cart_action;
     action = said === "add" || said === "remove" || said === "replace" || said === "none" ? said : ready && requestedIds.length > 0 ? "replace" : "none";
-    // The rule the client asked for, kept here as well as in the prompt: a
-    // question never changes a cart the customer already has.
-    if (action !== "none" && current.length > 0 && !wantsCartChange(lastUser)) {
-      console.warn(`[recommend] attempt ${attempt}: the model changed the cart on a question; kept the cart`);
-      action = "none";
-    }
-    next = applyCartAction(current, action, requestedIds, catalogById);
+    // The backstop behind the prompt: a logistics question never changes the
+    // cart. When the model tried, it is asked again with a note, so the reply
+    // never claims a change that did not happen.
+    overridden = action !== "none" && isLogisticsQuestion(lastUser);
+    if (overridden) action = "none";
+    // Adds and lineups use only what this party may have; a remove may take
+    // out anything already in the cart.
+    unknownIds = action === "add" || action === "replace" ? requestedIds.filter((id) => !offerById.has(id)) : [];
+    next = applyCartAction(current, action, requestedIds, action === "remove" ? catalogById : offerById);
 
     // A change that leaves nothing to show (an add or a lineup with no real
     // items) is as useless as an empty message: retried.
     const emptyChange = (action === "add" || action === "replace") && next.length === 0;
-    if (message.trim().length >= MIN_MESSAGE_LENGTH && !emptyChange) break;
+    const usable = message.trim().length >= MIN_MESSAGE_LENGTH && !emptyChange;
+    if (usable && !overridden && unknownIds.length === 0) break;
     console.warn(
-      `[recommend] attempt ${attempt}: degenerate response (action=${action}, ids=${requestedIds.length}, stop=${response.stop_reason}, message length ${message.length}), retrying`,
+      `[recommend] attempt ${attempt}: ${overridden ? "the model changed the cart on a logistics question" : unknownIds.length > 0 ? `${unknownIds.length} id(s) not offerable` : "degenerate response"} (action=${action}, ids=${requestedIds.length}, stop=${response.stop_reason}, message length ${message.length})`,
     );
+    if (overridden) notes = [...baseNotes, "Correction: the customer's last message is a question about logistics. Answer it in two or three plain sentences, set cart_action to none, and do not say anything was added, removed or changed."];
+    else if (unknownIds.length > 0) notes = [...baseNotes, `Correction: these ids are not in the catalog above: ${unknownIds.slice(0, 10).join(", ")}. Use only exact ids from the catalog above. If nothing there fits, set cart_action to none and say so plainly.`];
+    if (usable && attempt === MAX_ATTEMPTS) break;
+  }
+
+  // Block LAUNCH1: what the reply may say after the server's checks.
+  if (overridden) {
+    const phone = await companyPhone();
+    message = `I kept your cart as it is. Ask me that again, or call or text us${phone ? ` at ${phone}` : ""} and we'll answer it for you.`;
+  } else if ((action === "add" || action === "replace") && unknownIds.length > 0) {
+    const same = next.length === current.length && next.every((l) => current.some((c) => c.id === l.id));
+    if (same || next.length === 0) {
+      action = "none";
+      next = current;
+      message = "I couldn't find that one in our catalog for this party. Can you tell me a bit more about what you're after?";
+    } else {
+      message = `${message.trim()} Not everything you asked for is in our catalog for this party, so your cart shows only what I could add.`;
+    }
   }
 
   if (message.trim().length < MIN_MESSAGE_LENGTH || ((action === "add" || action === "replace") && next.length === 0)) {
@@ -415,7 +468,7 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
   const guestCount = modelGuests ?? storeGuests;
   // What stays the same in every reply: the occasion read from the chat and
   // the guest count, so the store can show them and send them back.
-  const common = { suggestConcierge, suggestions, cartAction: action, guestCount, occasion: occ.occasion };
+  const common = { suggestConcierge, suggestions, cartAction: action, guestCount, occasion: occ.occasion, ...(area ? { deliveryArea: publicArea(area) } : {}) };
 
   if (action === "none") {
     // The cart is untouched. ready stays false so a store that only knows
@@ -450,6 +503,18 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
     ...(guestCountNeeded ? { guestCountNeeded: true } : {}),
   });
 });
+
+// Block LAUNCH1. The store may send the event address with an Ask GO message
+// (placeId from its suggestions, or typed text). Then the delivery area is
+// checked and the reply carries it; without one Ask GO says nothing about
+// distance and checkout checks it. Never refuses: a bad address is ignored.
+async function askGoArea(accountId: string, body: Record<string, unknown>): Promise<AreaCheck | null> {
+  const placeId = typeof body.placeId === "string" && /^[A-Za-z0-9_-]{1,300}$/.test(body.placeId) ? body.placeId : null;
+  const text = !placeId && typeof body.address === "string" ? safeInline(body.address, 300) : "";
+  if (!placeId && !text) return null;
+  const o = await lookupAddress(accountId, placeId ? { placeId } : { text });
+  return checkDeliveryArea(accountId, o.kind === "exact" ? o.place : null);
+}
 
 // The cart's total by the one pricing rule. A per-guest item with no guest
 // count yet is left out of the total, and guestCountNeeded says so.

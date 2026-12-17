@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { checkDeliveryArea, publicArea } from "../deliveryArea.js";
 import { apiBase } from "../contract/links.js";
 import { ContractError, prepareContract } from "../contracts.js";
 import { prisma } from "../db.js";
@@ -189,6 +190,14 @@ payApiRouter.post("/:token/session", async (req, res) => {
     const owed = await owedFor(found.id);
     if (owed.step === "sign") return res.status(409).json({ error: "Sign the contract first, then the retainer.", reason: "not-payable" });
     if (owed.step !== "retainer" && owed.step !== "balance") return res.status(409).json({ error: "Nothing is due right now.", reason: "nothing-due" });
+    // Block LAUNCH1: a booking the customer made in the store is paid only
+    // while its event is inside the delivery area. One staff made, or turned
+    // from a request, is staff's decision and is never stopped here.
+    const where = await prisma.booking.findUniqueOrThrow({ where: { id: found.id }, select: { accountId: true, origin: true, addressLat: true, addressLng: true } });
+    if (where.origin === "storefront" && where.addressLat !== null && where.addressLng !== null) {
+      const area = await checkDeliveryArea(where.accountId, { lat: where.addressLat, lng: where.addressLng });
+      if (area.outside) return res.status(409).json({ error: area.message, reason: "outside-area", deliveryArea: publicArea(area) });
+    }
     const offer = await createPaymentSession(found.id, owed.step);
     if (!offer) return res.status(409).json({ error: "Online payment is not set up yet. GO will follow up to collect it.", reason: "not-payable" });
     res.json({ clientSecret: offer.clientSecret, sessionId: offer.sessionId, amount: offer.amount, kind: offer.kind });

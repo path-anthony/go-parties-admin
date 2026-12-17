@@ -1,4 +1,5 @@
 import { Prisma } from "../../src/generated/prisma/client.js";
+import { type AreaCheck, checkDeliveryArea, milesText, publicArea } from "../deliveryArea.js";
 import { Router } from "express";
 import { getDefaultAccount } from "../account.js";
 import { parseAddonSelections } from "../addons.js";
@@ -384,6 +385,10 @@ staffBookingRouter.post("/preview", async (req, res) => {
     typeof body.packageId === "string" && body.packageId !== "" ? prisma.package.findFirst({ where: { id: body.packageId, accountId: account.id }, select: { occasions: true } }) : Promise.resolve(null),
   ]);
   const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  // Block LAUNCH1: the delivery area for the typed address, a warning only.
+  const addressText = typeof body.address === "string" ? safeInline(body.address, MAX_ADDRESS_LENGTH) : "";
+  const found = addressText ? await lookupAddress(account.id, { text: addressText }) : null;
+  const area = found ? await checkDeliveryArea(account.id, found.kind === "exact" ? found.place : null) : null;
   const review = converting ? { reasons: [], sentence: null } : reviewDecision({ total, occasion, packageOccasions: pkg?.occasions ?? [], rules: reviewRulesOf(settings) });
   const crewedItems = items.filter((i) => needsCrew(i)).map((i) => i.name);
   const base = baseTier({ total, crewed: crewedItems.length > 0 }, { contractRequiredOver: settings.contractRequiredOver, contractRequiredForCrewed: settings.contractRequiredForCrewed });
@@ -401,8 +406,17 @@ staffBookingRouter.post("/preview", async (req, res) => {
     retainer,
     collectsFull: base.tier === 1 && settings.tier1Collect === "full",
     payLinksOpenStorefront: settings.payLinksOpenStorefront,
+    deliveryArea: area ? { ...publicArea(area), warning: staffAreaWarning(area) } : null,
   });
 });
+
+// Block LAUNCH1: what New booking tells staff about the distance. Staff are
+// never stopped; outside the area is theirs to decide.
+export function staffAreaWarning(area: AreaCheck): string | null {
+  if (area.status === "outside") return `Outside the delivery area: ${milesText(area.miles as number)} from ${area.centerZip}, over the ${area.radiusMiles} mile radius. You can still book it.`;
+  if (area.status === "unknown") return `The distance from ${area.centerZip} could not be measured for this address. Check it by hand.`;
+  return null;
+}
 
 // Block F3b. The address lookup for New booking: what Google finds for the
 // typed address. It only tells staff; a staff booking is never refused over
@@ -413,7 +427,10 @@ staffBookingRouter.post("/address-check", async (req, res) => {
   if (!text) return res.status(400).json({ error: "Type the address first." });
   const account = await getDefaultAccount();
   const o = await lookupAddress(account.id, { text });
-  if (o.kind === "exact") return res.json({ exact: true, formattedAddress: o.place.formattedAddress, reason: null });
+  if (o.kind === "exact") {
+    const area = await checkDeliveryArea(account.id, o.place);
+    return res.json({ exact: true, formattedAddress: o.place.formattedAddress, reason: null, deliveryArea: { ...publicArea(area), warning: staffAreaWarning(area) } });
+  }
   res.json({ exact: o.kind === "not-exact" ? false : null, formattedAddress: null, reason: o.reason });
 });
 

@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { outsideMessageFor } from "../deliveryArea.js";
 import { Router } from "express";
 import type { Customer } from "../../src/generated/prisma/client.js";
 import { getDefaultAccount } from "../account.js";
@@ -295,6 +296,11 @@ router.get("/requests", requireCustomer, async (_req, res) => {
         addons: (cart.addons ?? []).map((a) => ({ itemName: a.itemName, groupName: a.groupName, addonName: a.addonName })),
         // Only an open request still carries the promise.
         promise: open ? promise : null,
+        // Block LAUNCH1: sent here because the event is outside the delivery
+        // area, the miles, and the owner's message with the phone to call.
+        outsideArea: r.deliveryArea === "outside",
+        deliveryMiles: r.deliveryArea === "outside" ? r.deliveryMiles : null,
+        outsideAreaMessage: r.deliveryArea === "outside" ? outsideMessageFor(settings) : null,
       };
     }),
   });

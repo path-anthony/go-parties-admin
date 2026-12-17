@@ -1,4 +1,6 @@
 import { actorFields } from "../actor.js";
+import { ZIP_PATTERN } from "../deliveryAreaRules.js";
+import { stripControlKeepNewlines } from "../sanitize.js";
 import { Router } from "express";
 import { OWNER_ONLY_MESSAGE, requireOwner } from "../auth.js";
 import type { AdminUser } from "../../src/generated/prisma/client.js";
@@ -124,6 +126,10 @@ router.patch("/", async (req, res) => {
     holdReminderEmails?: boolean;
     payLinksOpenStorefront?: boolean;
     maxItemsPerBooking?: number;
+    deliveryRadiusMiles?: number;
+    deliveryCenterZip?: string;
+    deliveryCenterForZip?: null;
+    deliveryOutsideMessage?: string;
   } = {};
 
   if ("minBookingNoticeHours" in body) {
@@ -299,6 +305,24 @@ router.patch("/", async (req, res) => {
     const n = body.maxItemsPerBooking;
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 50) return res.status(400).json({ error: "maxItemsPerBooking must be a whole number from 1 to 50" });
     data.maxItemsPerBooking = n;
+  }
+  // Block LAUNCH1: the delivery area.
+  if ("deliveryRadiusMiles" in body) {
+    const n = body.deliveryRadiusMiles;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 500) return res.status(400).json({ error: "The delivery radius must be a whole number of miles from 1 to 500" });
+    data.deliveryRadiusMiles = n;
+  }
+  if ("deliveryCenterZip" in body) {
+    const zip = typeof body.deliveryCenterZip === "string" ? body.deliveryCenterZip.trim() : "";
+    if (!ZIP_PATTERN.test(zip)) return res.status(400).json({ error: "The ZIP must be 5 digits, like 06032" });
+    data.deliveryCenterZip = zip;
+    // A new ZIP's center is looked up again on the next check.
+    data.deliveryCenterForZip = null;
+  }
+  if ("deliveryOutsideMessage" in body) {
+    const text = typeof body.deliveryOutsideMessage === "string" ? stripControlKeepNewlines(body.deliveryOutsideMessage).trim() : "";
+    if (text === "" || text.length > 600) return res.status(400).json({ error: "The outside area message must be text up to 600 characters" });
+    data.deliveryOutsideMessage = text;
   }
   for (const key of ["holdReminderEmails", "payLinksOpenStorefront"] as const) {
     if (key in body) {

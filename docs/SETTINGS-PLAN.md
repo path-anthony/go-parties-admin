@@ -267,6 +267,12 @@ Every line below is the text on the screen, listed straight from `src/settingsCo
 - **Everything else ($).** Used when an order has no occasion. 10000 means $10,000 or more is reviewed.
 - **Contact the customer within (business days).** 3 means customers in review are told "We will contact you within 3 business days". A request still open after that raises a bell alert every day until it's handled.
 
+**Delivery area.** How far you deliver. An event farther than the radius, measured in a straight line from the ZIP to the event address, pays nothing online: it comes to Leads, under Storefront requests, for your team to decide. Applies to new orders right away.
+
+- **Delivery radius (miles).** 60 means an event 60 miles away books online and one 61 miles away becomes a request. Your own New booking only shows a warning.
+- **Measured from ZIP.** The distance is measured from the center of this ZIP to the event address, never the customer's home.
+- **Outside area message.** What a customer outside the radius reads at checkout and in their account. {{phone}} becomes your company phone from Settings, Business.
+
 **Contracts and checkout.** Decides what a customer signs at checkout: the rental policy checkbox for small rentals, or the GO contract for bigger or crewed bookings. Applies to new bookings right away.
 
 - **Contract required over ($).** A booking with a total above this signs the GO contract at checkout. 1000 means $1,001 needs a contract and $1,000 only needs the checkbox.

@@ -155,6 +155,8 @@ export function SettingsForm({ fields, note }: { fields: FieldSpec[]; note?: (v:
               </option>
             ))}
           </select>
+        ) : f.kind === "textarea" ? (
+          <textarea data-setting={f.key} rows={3} maxLength={f.maxLength} placeholder={f.placeholder} value={text(f.key)} onChange={(e) => set(f.key, e.target.value)} disabled={!ready || busy} required={f.required === true} />
         ) : (
           <input
             data-setting={f.key}

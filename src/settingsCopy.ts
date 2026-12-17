@@ -6,7 +6,7 @@ import type { AccountSettings } from "./lib/types";
 // from this (npm run settings:copy), so the wording reviewed is the wording
 // shown. Written for Andy and Mel: plain words, no internal names.
 
-export type FieldKind = "number" | "text" | "email" | "checkbox" | "select" | "occasions";
+export type FieldKind = "number" | "text" | "email" | "checkbox" | "select" | "occasions" | "textarea";
 type Key = Exclude<keyof AccountSettings, "contractLogoSet">;
 
 export type FieldSpec = {
@@ -127,6 +127,16 @@ export const PAGES: PageSpec[] = [
           { key: "reviewAmountAdult", label: "Adult party ($)", kind: "number", min: 0, step: "0.01", required: true, row: "r2", help: "10000 means an adult party order of $10,000 or more is reviewed." },
           { key: "reviewAmountDefault", label: "Everything else ($)", kind: "number", min: 0, step: "0.01", required: true, row: "r3", help: "Used when an order has no occasion. 10000 means $10,000 or more is reviewed." },
           { key: "requestResponseDays", label: "Contact the customer within (business days)", kind: "number", min: 1, max: 30, step: "1", required: true, row: "r3", help: "3 means customers in review are told \"We will contact you within 3 business days\". A request still open after that raises a bell alert every day until it's handled." },
+        ],
+      },
+      {
+        id: "delivery-area",
+        title: "Delivery area",
+        blurb: "How far you deliver. An event farther than the radius, measured in a straight line from the ZIP to the event address, pays nothing online: it comes to Leads, under Storefront requests, for your team to decide. Applies to new orders right away.",
+        fields: [
+          { key: "deliveryRadiusMiles", label: "Delivery radius (miles)", kind: "number", min: 1, max: 500, step: "1", required: true, row: "da1", help: "60 means an event 60 miles away books online and one 61 miles away becomes a request. Your own New booking only shows a warning." },
+          { key: "deliveryCenterZip", label: "Measured from ZIP", kind: "text", maxLength: 5, required: true, row: "da1", placeholder: "06032", help: "The distance is measured from the center of this ZIP to the event address, never the customer's home." },
+          { key: "deliveryOutsideMessage", label: "Outside area message", kind: "textarea", maxLength: 600, required: true, help: "What a customer outside the radius reads at checkout and in their account. {{phone}} becomes your company phone from Settings, Business." },
         ],
       },
       {

@@ -1,4 +1,5 @@
 import { Prisma } from "../src/generated/prisma/client.js";
+import { checkDeliveryArea, flagDeliveryArea } from "./deliveryArea.js";
 import { prisma } from "./db.js";
 import { type AddressCheck, type DeliveryComponents, mapsConfigured, type MapsFetch, mapsFetch, placeColumns } from "./delivery.js";
 import { safeErr } from "./log.js";
@@ -196,11 +197,15 @@ export async function checkBookingAddress(bookingId: string, now = new Date()): 
   if (!b || (!b.placeId && !b.address?.trim())) return { check: "not_checked", reason: "No address was given." };
   const outcome = await lookupAddress(b.accountId, b.placeId ? { placeId: b.placeId } : { text: b.address }, now);
   if (outcome.kind === "exact") {
-    await prisma.booking.update({ where: { id: bookingId }, data: { address: outcome.place.formattedAddress, ...placeColumns(outcome.place, { setupLat: b.setupLat, setupLng: b.setupLng }, now) } });
+    // Block LAUNCH1: the distance from the delivery center, kept on the
+    // booking; outside the area is flagged for staff, never refused.
+    const area = await checkDeliveryArea(b.accountId, outcome.place, now);
+    await prisma.booking.update({ where: { id: bookingId }, data: { address: outcome.place.formattedAddress, ...placeColumns(outcome.place, { setupLat: b.setupLat, setupLng: b.setupLng }, now), deliveryMiles: area.miles, deliveryArea: area.status } });
+    if (area.outside) await flagDeliveryArea({ id: bookingId, accountId: b.accountId, customerName: b.customerName }, area);
     return { check: "verified", reason: null };
   }
   const out = { check: "not_checked" as const, reason: outcome.reason };
-  await prisma.booking.update({ where: { id: bookingId }, data: { addressCheck: out.check, addressCheckReason: out.reason, addressCheckedAt: null, addressCheckedByName: null } });
+  await prisma.booking.update({ where: { id: bookingId }, data: { addressCheck: out.check, addressCheckReason: out.reason, addressCheckedAt: null, addressCheckedByName: null, deliveryMiles: null, deliveryArea: "unknown" } });
   await createNotifications([{ accountId: b.accountId, type: "address-not-checked", title: "Address not checked", body: `${b.customerName}: ${out.reason}`, link: `/bookings?booking=${bookingId}`, bookingId, dedupeKey: `address-not-checked:${bookingId}:${cacheKeyFor(b.placeId ? { placeId: b.placeId } : { text: b.address }) ?? ""}` }]).catch(() => undefined);
   return out;
 }
