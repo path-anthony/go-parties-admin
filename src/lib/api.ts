@@ -144,7 +144,7 @@ export function createItem(item: NewItem): Promise<Item & { unitCount: number }>
   return fetch("/api/items", jsonRequest("POST", item)).then(asJson<Item & { unitCount: number }>);
 }
 
-export type ItemPatch = Partial<Pick<Item, "name" | "category" | "priceUnit" | "notes" | "photoUrl" | "skills" | "source" | "needsPriceReview" | "hidden" | "countsAgainstStock" | "maxPerDay">> & {
+export type ItemPatch = Partial<Pick<Item, "name" | "category" | "priceUnit" | "notes" | "photoUrl" | "skills" | "source" | "needsPriceReview" | "hidden" | "countsAgainstStock" | "maxPerDay" | "audience">> & {
   price?: string | number | null;
   // Block Y1: a pasted YouTube link; the server keeps only the video id.
   youtubeLink?: string | null;
@@ -482,7 +482,7 @@ export function getBookingsList(): Promise<BookingsList> {
 export function getBookingSummary(id: string): Promise<BookingSummary> {
   return fetch(`/api/bookings/${id}/summary`).then(asJson<BookingSummary>);
 }
-export function previewStaffBooking(body: { itemIds: string[]; packageId?: string; total: number | null; occasion?: string; converting?: boolean }): Promise<StaffPreview> {
+export function previewStaffBooking(body: { itemIds: string[]; packageId?: string; total: number | null; occasion?: string; converting?: boolean; address?: string }): Promise<StaffPreview> {
   return fetch("/api/bookings/staff/preview", jsonRequest("POST", body)).then(asJson<StaffPreview>);
 }
 export function checkStaffAddress(address: string): Promise<StaffAddressCheck> {

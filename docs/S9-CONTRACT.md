@@ -857,3 +857,106 @@ The same field is on each item line of `GET /api/packages/public` (`packages[].i
 ### What the admin accepts
 
 `youtube.com/watch?v=<id>`, `youtu.be/<id>` and `youtube.com/shorts/<id>`, with or without `https://`, `www.` or `m.`, and with anything extra after it (a start time, a share code), which is dropped. Anything else (another site, a channel, a playlist, an embed link) is refused and nothing is saved. The store never sends this field.
+
+## 27. The delivery area (Block LAUNCH1)
+
+GO delivers within a radius (Settings > Booking rules > Delivery area: 60 miles from the center of ZIP 06032 by default), measured in a straight line to the EVENT address, never the customer's home. 60.0 miles is inside. Only the address as Google found it is measured; coordinates the store sends are never used for this.
+
+### The price check: `POST /api/bookings/tier`
+
+Every answer now carries `deliveryArea` when the request had an event address (`placeId` or `address`), else `null`.
+
+Inside:
+
+```json
+{
+  "tier": 1,
+  "reasons": [],
+  "total": 400,
+  "deliveryArea": { "status": "inside", "outside": false, "miles": 59, "radiusMiles": 60, "message": null }
+}
+```
+
+Outside: tier 3 with reason `outside-area`, so the store sends a request and asks for no payment.
+
+```json
+{
+  "tier": 3,
+  "reasons": ["outside-area"],
+  "total": 400,
+  "responseDays": 3,
+  "deliveryArea": {
+    "status": "outside",
+    "outside": true,
+    "miles": 61,
+    "radiusMiles": 60,
+    "message": "It looks like you're outside of our delivery radius, but we have your party and would love to connect you with one of our partners in your area. Can you please reach out to us at (413) 391-4635?"
+  }
+}
+```
+
+`status: "unknown"` (with `miles: null`) means the distance could not be measured (Google could not be reached, or the address was not exact). Checkout goes on as normal and staff are told; the store shows nothing special.
+
+What the store should do:
+
+- When `deliveryArea.outside` is true, show `deliveryArea.message` under the address with the phone number as a `tel:` link, and make the button "Send request" (the tier 3 path). No payment step.
+- A new address clears the tier; always take the latest answer.
+- `miles` is for display only. Never decide inside or outside in the store.
+
+### The hold: `POST /api/bookings/direct`
+
+An outside order never becomes a booking. The answer is the request answer with the reason and the owner's message:
+
+```json
+{
+  "reviewRequired": true,
+  "designRequestId": "cmr...",
+  "status": "Open",
+  "reasons": ["outside-area"],
+  "eventDate": "2027-02-14",
+  "total": 400,
+  "responseDays": 3,
+  "deliveryArea": { "status": "outside", "outside": true, "miles": 61, "radiusMiles": 60, "message": "It looks like you're outside of our delivery radius, ... at (413) 391-4635?" },
+  "message": "It looks like you're outside of our delivery radius, ... at (413) 391-4635?"
+}
+```
+
+If an outside order is over the review amount too, `reasons` is `["outside-area", "threshold"]`.
+
+### My party: `GET /api/customer/requests`
+
+Each request gains three fields:
+
+```json
+{
+  "id": "cmr...",
+  "status": "received",
+  "statusLabel": "Received",
+  "outsideArea": true,
+  "deliveryMiles": 61,
+  "outsideAreaMessage": "It looks like you're outside of our delivery radius, ... at (413) 391-4635?"
+}
+```
+
+Show `outsideAreaMessage` (with the number tappable) in place of the usual response promise when `outsideArea` is true. Staff can still turn it into a booking; it then shows as a normal booking with its pay link.
+
+### The pay link: `POST /api/pay/:token/session`
+
+A booking the customer made in the store is paid only while its event is inside the area (it can change if the radius is made smaller). Otherwise:
+
+```json
+{ "error": "It looks like you're outside of our delivery radius, ... at (413) 391-4635?", "reason": "outside-area", "deliveryArea": { "status": "outside", "outside": true, "miles": 55, "radiusMiles": 50, "message": "..." } }
+```
+
+with status 409. Show `error` with the phone tappable. Bookings staff made or converted are never stopped.
+
+### Ask GO: `POST /api/recommend`
+
+Optional: send the event address with an Ask GO message (`placeId`, or `address` text). The reply then carries `deliveryArea` in the same shape, and Ask GO tells the customer the owner's message when the event is outside. Without an address Ask GO says nothing about distance; checkout checks it.
+
+## 28. Ask GO changes (Block LAUNCH1)
+
+- **Adding works.** An add asked as a question ("What about a photo booth?") changes the cart. Questions about rain, delivery, setup, space, power, timing, payment, prices or policies never change it. When the admin undoes a change the model tried, the reply says the cart stayed the same (`cartAction: "none"`); it never claims a change that did not happen.
+- **Follow-up questions.** Before the first lineup Ask GO asks up to three short questions, one per turn, about what is still unknown (the guest of honor's age, guest count, budget, date, indoor or outdoor, yard surface). Expect several `ready: false` replies before the first cart.
+- **Longer conversations.** Up to 30 messages (15 from the customer) before the friendly end (`limit: "conversation"`).
+- **Ages.** Items carry an audience. For a kids party nothing Adults only is offered; for a child under 13 only Kids and All ages items. Nothing changes in the reply shape.

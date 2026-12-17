@@ -152,10 +152,10 @@ export async function resolveCart(accountId: string, cart: QuoteCart, opts: { en
   };
 }
 
-export async function tierFor(accountId: string, resolved: ResolvedCart, occasion: string | null = null): Promise<{ tier: Tier; reasons: TierReason[]; reviewReason: string | null }> {
+export async function tierFor(accountId: string, resolved: ResolvedCart, occasion: string | null = null, outsideMiles: number | null = null): Promise<{ tier: Tier; reasons: TierReason[]; reviewReason: string | null }> {
   const s = await getSettings(accountId);
   return decideTier(
-    { total: resolved.total, occasion, packageOccasions: resolved.pkg?.occasions ?? [], crewed: resolved.crewed },
+    { total: resolved.total, occasion, packageOccasions: resolved.pkg?.occasions ?? [], crewed: resolved.crewed, outsideMiles },
     { review: reviewRulesOf(s), contractRequiredOver: s.contractRequiredOver, contractRequiredForCrewed: s.contractRequiredForCrewed },
   );
 }

@@ -10,12 +10,15 @@ import { normalizeBilledPer } from "../itemFields.js";
 import { safeInline } from "../sanitize.js";
 import { INVALID as PHOTO_INVALID, isOneOf, normalizePhotoUrl } from "../validate.js";
 import { parseYouTubeLink } from "../youtube.js";
+import { AUDIENCES, isAudience } from "../askAudience.js";
+
+const AUDIENCE_MESSAGE = `audience must be one of ${AUDIENCES.join(", ")}`;
 
 const CSV_HEADERS = ["name", "category", "price", "price_unit", "notes", "photo_url", "source", "needs_price_review"];
 
 const router = Router();
 
-const EDITABLE_FIELDS = ["name", "category", "price", "priceUnit", "notes", "description", "hidden", "photoUrl", "skills", "source", "needsPriceReview", "countsAgainstStock", "maxPerDay", "youtubeLink"] as const;
+const EDITABLE_FIELDS = ["name", "category", "price", "priceUnit", "notes", "description", "hidden", "photoUrl", "skills", "source", "needsPriceReview", "countsAgainstStock", "maxPerDay", "youtubeLink", "audience"] as const;
 
 // Block A7: the customer-facing description. Blank, null and absent clear
 // it; it is cleaned like a name since the storefront prints it.
@@ -158,7 +161,7 @@ router.post("/bulk", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
-  const { name, category, price, priceUnit, notes, description, hidden, photoUrl, skills, startingUnits, source, needsPriceReview, youtubeLink } = req.body ?? {};
+  const { name, category, price, priceUnit, notes, description, hidden, photoUrl, skills, startingUnits, source, needsPriceReview, youtubeLink, audience } = req.body ?? {};
 
   if (typeof name !== "string" || name.trim() === "") {
     return res.status(400).json({ error: "name is required" });
@@ -183,6 +186,7 @@ router.post("/", async (req, res) => {
   }
   const cleanDescription = normalizeDescription(description);
   if (cleanDescription === INVALID) return res.status(400).json({ error: DESCRIPTION_MESSAGE });
+  if (audience !== undefined && !isAudience(audience)) return res.status(400).json({ error: AUDIENCE_MESSAGE, field: "audience" });
   const video = parseYouTubeLink(youtubeLink);
   if (!video.ok) return res.status(400).json({ error: video.error, field: "youtubeLink" });
   if (hidden !== undefined && typeof hidden !== "boolean") return res.status(400).json({ error: "hidden must be true or false" });
@@ -219,6 +223,7 @@ router.post("/", async (req, res) => {
         notes: normalizeText(notes),
         description: cleanDescription,
         youtubeVideoId: video.videoId,
+        ...(audience !== undefined ? { audience } : {}),
         ...(hidden !== undefined ? { hidden } : {}),
         photoUrl: cleanPhoto,
         skills: skillList,
@@ -313,6 +318,13 @@ router.patch("/:id", async (req, res) => {
       const n = body.maxPerDay;
       if (n !== null && (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 1000)) return res.status(400).json({ error: "maxPerDay must be a whole number from 1 to 1000, or empty for no limit" });
       data.maxPerDay = n;
+      continue;
+    }
+
+    // Block LAUNCH1: who the item suits, for Ask GO.
+    if (field === "audience") {
+      if (!isAudience(body.audience)) return res.status(400).json({ error: AUDIENCE_MESSAGE, field: "audience" });
+      data.audience = body.audience;
       continue;
     }
 

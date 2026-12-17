@@ -34,6 +34,9 @@ export const NOTIFICATION_TYPES = [
   { type: "address-not-checked", label: "Address not checked" },
   // Block FIX1: a GO contract send held back for missing details.
   { type: "contract-not-ready", label: "Contract waiting on details" },
+  // Block LAUNCH1: the delivery area.
+  { type: "delivery-area-unknown", label: "Delivery distance not checked" },
+  { type: "outside-delivery-area", label: "Outside the delivery area" },
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]["type"];
 export const isNotificationType = (v: unknown): v is NotificationType => NOTIFICATION_TYPES.some((t) => t.type === v);

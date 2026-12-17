@@ -1,4 +1,5 @@
 import { AddonSelectionError, describeAddon, resolveAddons, type ChosenAddon } from "./addons.js";
+import { checkDeliveryArea, flagDeliveryArea, outsideReason, publicArea } from "./deliveryArea.js";
 import { leadStatusForStorefrontBooking, lockFreeUnit } from "./availability.js";
 import { NoFreeUnits } from "./bookingOps.js";
 import { prisma } from "./db.js";
@@ -231,12 +232,24 @@ export async function createDirectBooking(input: DirectBookingInput): Promise<{ 
   }
   const evidence = agreementEvidence(input);
 
+  // Block LAUNCH1: the delivery area, measured to the event address as Google
+  // found it. A point the browser sent is never trusted for this: without a
+  // verified place the distance is unknown and staff are told. No address:
+  // no check.
+  const point = input.place ? { lat: input.place.lat, lng: input.place.lng } : null;
+  const area = point || address?.trim() ? await checkDeliveryArea(account.id, point) : null;
+  const areaColumns = area ? { deliveryMiles: area.miles, deliveryArea: area.status } : {};
+
   // Review routing (Block F2). An order whose total is at or over the amount
   // for its occasion group is not held: it becomes a request for staff, and
   // nothing is locked. A request being converted by staff has already been
   // reviewed, so it skips this.
   if (!designRequestId) {
-    const review = reviewDecision({ total, occasion, packageOccasions: pkg?.occasions ?? [], rules: reviewRulesOf(settings) });
+    const amountReview = reviewDecision({ total, occasion, packageOccasions: pkg?.occasions ?? [], rules: reviewRulesOf(settings) });
+    // Block LAUNCH1: a storefront order outside the delivery area is a
+    // request whatever its total: no payment. Staff are only warned.
+    const outside = !staff && area?.outside === true;
+    const review = outside ? { reasons: ["outside-area" as const, ...amountReview.reasons], sentence: [outsideReason(area.miles as number), amountReview.sentence].filter(Boolean).join(". ") } : amountReview;
     const reasons = review.reasons;
     if (reasons.length > 0) {
       // Nothing the customer gave is dropped while the order waits: the exact
@@ -301,6 +314,7 @@ export async function createDirectBooking(input: DirectBookingInput): Promise<{ 
           total,
           balancePaymentPreference,
           reviewReason: review.sentence,
+          ...areaColumns,
           ...where,
           setupLat: sent?.setupLat ?? null,
           setupLng: sent?.setupLng ?? null,
@@ -359,7 +373,10 @@ export async function createDirectBooking(input: DirectBookingInput): Promise<{ 
         responseDays: settings.requestResponseDays,
         // The specific rule, for staff only.
         ...(staff ? { reviewReason: review.sentence } : {}),
-        message: "This one goes to our team first. Nothing is held yet; we'll be in touch to put it together with you.",
+        // Block LAUNCH1: the delivery area, and the owner's message when the
+        // event is outside it.
+        deliveryArea: area ? publicArea(area) : null,
+        message: outside && area?.message ? area.message : "This one goes to our team first. Nothing is held yet; we'll be in touch to put it together with you.",
       });
     }
   }
@@ -548,6 +565,7 @@ export async function createDirectBooking(input: DirectBookingInput): Promise<{ 
           packageId: pkg?.id ?? null,
           total,
           tier,
+          ...areaColumns,
           ...(input.place
             ? // Block A9: the exact place from Google, verified now.
               placeColumns(input.place, delivery ? { setupLat: delivery.setupLat, setupLng: delivery.setupLng, setupNotes: delivery.setupNotes } : (input.pin ?? null))
@@ -705,6 +723,10 @@ export async function createDirectBooking(input: DirectBookingInput): Promise<{ 
     // booking is checked after the reply, never refused, never waited on.
     // The calendar follows a signed contract.
     if (staff && address && !input.place) void checkBookingAddress(result.booking.id).catch(() => undefined);
+    // Block LAUNCH1: a storefront booking whose distance could not be
+    // measured booked as normal; staff are told. A staff booking outside the
+    // area is a warning only (converting a request is the override).
+    if (area && ((!staff && area.status === "unknown") || (staff && !designRequestId && area.outside))) void flagDeliveryArea({ id: result.booking.id, accountId: account.id, customerName: name }, area);
     if (contract?.signed) queueGoogleSync(result.booking.id);
     // Staff made this one themselves, so only a storefront hold is news.
     if (!staff) {

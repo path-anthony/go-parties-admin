@@ -15,7 +15,9 @@ import { groupsOf } from "../src/lib/occasions.js";
 // "threshold" is what the rule returns today. "occasion" is the old rule
 // (any Wedding or Corporate order at any price); it stays in the type because
 // requests made before Block F2 still carry it.
-export type ReviewReason = "threshold" | "occasion";
+// Block LAUNCH1: "outside-area" is an order whose event is outside the
+// delivery area; it goes to staff whatever its total.
+export type ReviewReason = "threshold" | "occasion" | "outside-area";
 
 export type ReviewRules = { kids: number; adult: number; wedding: number; corporate: number; other: number };
 

@@ -51,18 +51,21 @@ export function applyCartAction(current: CartLine[], action: CartAction, ids: st
   return [...current, ...known.filter((i) => !have.has(i.id)).map((i) => lineFor(i))];
 }
 
-// Whether the customer's latest message asks for a change to the cart. A
-// backstop behind the prompt's own rule: a question about delivery, space or
-// rain that names no change keeps the cart. Kept generous on purpose: any
-// word that could be a change request counts as one.
-const CHANGE = /\b(add|adding|include|throw in|remove|drop|take (it |that |them )?(out|off)|without|no more|get rid of|swap|switch|replace|instead|change|lower|cheaper|for less|reduce|cut|trim|under \$?\d|keep it (under|below)|bigger|smaller|larger|upgrade|downgrade|rebuild|start over|redo|another one|other options?|alternatives?|i'?d rather|we'?d rather|i (want|would like)|we (want|would like)|can (we|i|you) (get|have|do)|let'?s (do|go|add)|book it|looks good|go with|show me|build|suggest|recommend|more (items|stuff|for|food|drinks|games|fun)|make it)\b/i;
-
+// Block LAUNCH1. Which messages never change the cart: a question about
+// logistics (rain, delivery, setup, space, power, timing, payment, prices,
+// policies) that asks for no change. Everything else may, so an add asked
+// as a question ("What about a photo booth?", "Could you put in some
+// games?") goes through. The model is told the same; this is the backstop.
 const QUESTION = /\?\s*$|^\s*(what|what's|whats|how|do|does|did|is|are|can|could|will|would|when|where|who|which|should|if|any|anything)\b/i;
+const LOGISTICS = /\b(rains?|raining|rainy|weather|forecast|storms?|wind|windy|deliver|delivers|delivery|delivered|drop[- ]?off|pick[- ]?up|set ?ups?|setting up|take ?down|tear ?down|space|room for|fit|fits|square feet|sq\.? ?ft|surface|grass|pavement|concrete|asphalt|stakes?|power|outlets?|electric(ity)?|generators?|extension cords?|water (hookup|source|access|supply)|hose|spigot|timing|how long|what time|arrive|arrival|pay|paying|payment|deposit|retainer|refund|cancel|cancellation|reschedule|insurance|permits?|policy|policies|price|prices|pricing|cost|costs|how much|fees?|tax|taxes|tip|gratuity|discount)\b/i;
+const CHANGE_VERB = /\b(add|adding|include|put in|throw in|remove|drop|take (it |that |them )?(out|off)|get rid of|swap|switch|replace|instead|lower|cheaper|reduce|cut|trim|upgrade|downgrade|rebuild|start over|redo|book it|looks good|go with)\b/i;
 
-// Only a message that is a question, and names no change, keeps the cart
-// whatever the model says. An answer to Ask GO's own question ("about 50
-// guests", "$2,000") may still change it.
+export function isLogisticsQuestion(text: string): boolean {
+  const t = text.trim();
+  return QUESTION.test(t) && LOGISTICS.test(t) && !CHANGE_VERB.test(t);
+}
+
+// Whether the customer's latest message may change the cart.
 export function wantsCartChange(text: string): boolean {
-  if (CHANGE.test(text)) return true;
-  return !QUESTION.test(text.trim());
+  return !isLogisticsQuestion(text);
 }

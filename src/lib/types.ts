@@ -59,6 +59,8 @@ export type Item = {
   description: string | null;
   // Block Y1: the id of the item's YouTube video, null when it has none.
   youtubeVideoId: string | null;
+  // Block LAUNCH1: who the item suits, for Ask GO.
+  audience: ItemAudience;
   // Block A8: hidden from the store; still bookable by staff.
   hidden: boolean;
   // Block FIX1: null means the default (off for a per-guest item).
@@ -652,6 +654,10 @@ export type AccountSettings = {
   holdReminderEmails: boolean;
   payLinksOpenStorefront: boolean;
   maxItemsPerBooking: number;
+  // Block LAUNCH1: the delivery area.
+  deliveryRadiusMiles: number;
+  deliveryCenterZip: string;
+  deliveryOutsideMessage: string;
   depositPercentage: number;
   cancellationWindowDays: number;
   requireAgreementCheckbox: boolean;
@@ -1104,8 +1110,10 @@ export type BookingSummary = {
   };
   history: { at: string; text: string; by: string | null }[];
 };
-export type StaffPreview = { total: number | null; review: { required: boolean; sentence: string | null }; path: "contract" | "policy"; why: string; retainerPercent: number; retainer: number | null; collectsFull: boolean; payLinksOpenStorefront: boolean };
-export type StaffAddressCheck = { exact: boolean | null; formattedAddress: string | null; reason: string | null };
+// Block LAUNCH1: the delivery area as New booking shows it (a warning only).
+export type StaffDeliveryArea = { status: "inside" | "outside" | "unknown"; outside: boolean; miles: number | null; radiusMiles: number; message: string | null; warning: string | null };
+export type StaffPreview = { total: number | null; review: { required: boolean; sentence: string | null }; path: "contract" | "policy"; why: string; retainerPercent: number; retainer: number | null; collectsFull: boolean; payLinksOpenStorefront: boolean; deliveryArea?: StaffDeliveryArea | null };
+export type StaffAddressCheck = { exact: boolean | null; formattedAddress: string | null; reason: string | null; deliveryArea?: StaffDeliveryArea | null };
 
 // Block FIX1: an item on a booking that holds no unit, as it was priced.
 export type BookingLineRow = { id: string; itemId: string | null; itemName: string; quantity: number; guests: number | null; perGuest: boolean; unitPrice: string | null; lineTotal: string | null };
@@ -1119,3 +1127,13 @@ export type PolicyScreen = {
   suggested: string | null;
   draft: { text: string; savedAt: string | null; savedBy: string | null; asCustomersSeeIt: string; hardcoded: string[] } | null;
 };
+
+// Block LAUNCH1: who an item suits. Ask GO never offers an adults only item
+// for a kids party.
+export type ItemAudience = "all_ages" | "kids" | "teens_adults" | "adults_only";
+export const ITEM_AUDIENCE_OPTIONS: { value: ItemAudience; label: string }[] = [
+  { value: "all_ages", label: "All ages" },
+  { value: "kids", label: "Kids" },
+  { value: "teens_adults", label: "Teens and adults" },
+  { value: "adults_only", label: "Adults only (21+)" },
+];

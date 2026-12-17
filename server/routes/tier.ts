@@ -12,6 +12,7 @@ import { safeInline } from "../sanitize.js";
 import { parseGuestCount } from "../packagePricing.js";
 import { NOT_EXACT_MESSAGE, lookupAddress } from "../addressLookup.js";
 import { parseQuantities, tooManyItems } from "./directBookings.js";
+import { checkDeliveryArea, publicArea } from "../deliveryArea.js";
 
 // Block T1. POST /api/bookings/tier: which agreement a cart needs. Public
 // (the storefront asks once the cart and date are fixed, and again right
@@ -79,14 +80,19 @@ router.post("/", async (req, res) => {
     if (err instanceof AddonSelectionError) return res.status(400).json({ error: err.message, reason: err.reason });
     throw err;
   }
-  const { tier, reasons } = await tierFor(account.id, resolved, cart.occasion);
+  // Block LAUNCH1: the delivery area, measured to the event address when one
+  // was sent. Outside it the order is a request for staff (tier 3, reason
+  // "outside-area"): no payment. Null when no address was sent yet.
+  const area = addressQuery ? await checkDeliveryArea(account.id, address) : null;
+  const deliveryArea = area ? publicArea(area) : null;
+  const { tier, reasons } = await tierFor(account.id, resolved, cart.occasion, area?.outside ? area.miles : null);
   const settings = await getSettings(account.id);
   const total = resolved.total;
   // Block FIX1: how each line was priced (per guest, or by quantity), and the
   // guest count used, so the store shows the same figures it is charged.
   const priced = { lines: resolved.priced.lines.map((l) => ({ itemId: l.itemId, name: l.name, perGuest: l.perGuest, quantity: l.quantity, guests: l.guests, unitPrice: l.unitPrice, lineTotal: l.lineTotal })), guestCount: cart.guestCount ?? null };
   if (tier === 3) {
-    return res.json({ tier, reasons, total, ...priced, retainerPercent: settings.depositPercentage, retainerAmount: total === null ? null : Math.round(total * settings.depositPercentage) / 100, policy: null, contract: null, quoteExpiresAt: null, address, responseDays: settings.requestResponseDays });
+    return res.json({ tier, reasons, total, ...priced, retainerPercent: settings.depositPercentage, retainerAmount: total === null ? null : Math.round(total * settings.depositPercentage) / 100, policy: null, contract: null, quoteExpiresAt: null, address, deliveryArea, responseDays: settings.requestResponseDays });
   }
   if (tier === 2) {
     const q = await issueQuote(account.id, cart, resolved);
@@ -101,6 +107,7 @@ router.post("/", async (req, res) => {
       contract: { quoteId: q.quoteId, contentHash: q.contentHash, termsVersion: q.termsVersion, format: "go-v2", document: q.document },
       quoteExpiresAt: q.quoteExpiresAt,
       address,
+      deliveryArea,
     });
   }
   const policy = publicPolicy(await currentPolicy(account.id));
@@ -118,6 +125,7 @@ router.post("/", async (req, res) => {
     contract: null,
     quoteExpiresAt: null,
     address,
+    deliveryArea,
   });
 });
 

@@ -18,7 +18,7 @@ import {
 } from "../lib/api";
 import { deltaLabel } from "../lib/addons";
 import { isUploadedPhoto } from "../lib/photo";
-import { UNIT_STATUSES, type AddonGroup, type Item, type ItemDeleteResult, type ItemUsage, type Unit, type UnitStatus } from "../lib/types";
+import { ITEM_AUDIENCE_OPTIONS, UNIT_STATUSES, type AddonGroup, type Item, type ItemAudience, type ItemDeleteResult, type ItemUsage, type Unit, type UnitStatus } from "../lib/types";
 import { ITEM_SOURCES, type ItemSource } from "../lib/itemFields";
 import { AddItemForm } from "./AddItemForm";
 import { BilledPerPicker } from "./BilledPerPicker";
@@ -130,6 +130,19 @@ function ItemDetail({
       </div>
       <div className="detail-field detail-field-span">
         <YouTubeField item={item} onSave={save} />
+      </div>
+      <div className="detail-field detail-field-span">
+        <label>
+          <span className="detail-field-label">Audience</span>
+          <select value={item.audience ?? "all_ages"} onChange={(e) => save({ audience: e.target.value as ItemAudience })} aria-label={`Audience for ${item.name}`} data-field="audience">
+            {ITEM_AUDIENCE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <span className="muted field-help">Who this item suits. Ask GO never offers an Adults only item for a kids party, and for a young child it offers only Kids and All ages items.</span>
+        </label>
       </div>
       <div className="detail-field detail-field-span">
         <span className="detail-field-label">Hidden from store</span>

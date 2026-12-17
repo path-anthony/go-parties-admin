@@ -237,13 +237,13 @@ export function NewBookingModal({
   const priceOk = priceNumber === null || (Number.isFinite(priceNumber) && priceNumber >= 0);
 
   // The review step asks the server what this order will do.
-  const previewKey = step === 3 && priceOk ? JSON.stringify([chosenIds, pkg?.id ?? null, priceNumber, occasion]) : null;
+  const previewKey = step === 3 && priceOk ? JSON.stringify([chosenIds, pkg?.id ?? null, priceNumber, occasion, address.trim()]) : null;
   useEffect(() => {
     if (!previewKey) return;
     let live = true;
-    const [ids, pid, total, occ] = JSON.parse(previewKey) as [string[], string | null, number | null, string];
+    const [ids, pid, total, occ, addr] = JSON.parse(previewKey) as [string[], string | null, number | null, string, string];
     const t = setTimeout(() => {
-      previewStaffBooking({ itemIds: ids, ...(pid ? { packageId: pid } : {}), total, ...(occ ? { occasion: occ } : {}), converting: Boolean(request) })
+      previewStaffBooking({ itemIds: ids, ...(pid ? { packageId: pid } : {}), total, ...(occ ? { occasion: occ } : {}), converting: Boolean(request), ...(addr ? { address: addr } : {}) })
         .then((p) => live && setPreview(p))
         .catch(() => live && setPreview(null));
     }, 200);
@@ -646,6 +646,11 @@ export function NewBookingModal({
                   {addressCheck.exact ? "Found. This is the exact address as Google writes it." : addressCheck.exact === false ? `Not an exact street address: ${addressCheck.reason ?? "check the number and street"}. You can still book it; fix the address on the booking later.` : `The lookup is not available right now${addressCheck.reason ? ` (${addressCheck.reason})` : ""}. The address is saved as typed and checked again after booking.`}
                 </span>
               )}
+              {addressCheck?.deliveryArea?.warning && (
+                <span className="form-error" role="status" data-testid="delivery-area-warning">
+                  {addressCheck.deliveryArea.warning}
+                </span>
+              )}
               {!addressCheck && <span className="muted field-help">Look up address checks it is a real street address, so the crew and the calendar get a map link. You can book without one and add it later.</span>}
               <label>
                 Setup notes
@@ -707,6 +712,12 @@ export function NewBookingModal({
                     <span className="detail-field-label">Policy or contract</span>
                     {preview.why}
                   </p>
+                  {preview.deliveryArea?.warning && (
+                    <p className="form-error" role="status" data-testid="preview-delivery-area">
+                      <span className="detail-field-label">Delivery area</span>
+                      {preview.deliveryArea.warning}
+                    </p>
+                  )}
                   <p>
                     <span className="detail-field-label">Review</span>
                     {request
