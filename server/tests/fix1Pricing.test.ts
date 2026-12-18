@@ -380,9 +380,10 @@ test("Ask GO answering 'what if it rains' returns cartAction none and keeps the 
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual([r.json.cartAction, r.json.ready, "items" in r.json], ["none", false, false]);
   assert.equal(r.json.occasion, "Graduation");
-  // A real request: add, and the total is per guest x 60 plus 4 chairs.
+  // A plain request to add a named thing (Block LAUNCH2: a vague "something"
+  // would be offered instead): add, and the total is per guest x 60 plus 4 chairs.
   reply({ ready: true, message: "Added a small thing for the table, still well inside the budget.", item_ids: [many[1]], cart_action: "add", guest_count: 60, suggest_concierge: false, suggestions: [] });
-  const add = await post("/api/recommend", { messages: [...messages.slice(0, 2), { role: "user", content: "add something small for the tables" }], cart, guestCount: 60 });
+  const add = await post("/api/recommend", { messages: [...messages.slice(0, 2), { role: "user", content: "add the centerpiece for the tables" }], cart, guestCount: 60 });
   assert.equal(add.status, 200, JSON.stringify(add.json));
   assert.deepEqual([add.json.cartAction, add.json.ready, add.json.added, add.json.removed], ["add", true, [many[1]], []]);
   assert.deepEqual((add.json.items as { id: string }[]).map((i) => i.id), [spread, chair, many[1]]);

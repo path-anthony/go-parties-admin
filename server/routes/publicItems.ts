@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDefaultAccount } from "../account.js";
-import { countFreeUnits, freeUnitsByItem } from "../availability.js";
+import { countFreeUnits } from "../availability.js";
+import { freeOnDate } from "../freeOnDate.js";
 import { countsAgainstStock } from "../pricing.js";
 import { NO_STOCK_LIMIT, placesLeftByItem } from "../stock.js";
 import { crewFreeBySkill, freeForItem } from "../gigs.js";
@@ -31,12 +32,6 @@ router.get("/public", availabilityLimiter, async (req, res) => {
   const dateText = date ? date.toISOString().slice(0, 10) : null;
 
   const account = await getDefaultAccount();
-  // Free by unit, by the crew for every skill, or by the tighter of the
-  // two for an item that has both.
-  const free = dateText ? await freeUnitsByItem(account.id, dateText) : null;
-  const crew = dateText ? await crewFreeBySkill(account.id, dateText) : new Map<string, { crew: number; free: number }>();
-  const freeFor = (item: { id: string; skills: string[]; _count: { units: number } }) =>
-    freeForItem(item, item._count.units, free?.get(item.id) ?? 0, crew);
   const [items, categoryRows] = await Promise.all([
     prisma.item.findMany({
       where: {
@@ -67,16 +62,9 @@ router.get("/public", availabilityLimiter, async (req, res) => {
     prisma.item.findMany({ where: { accountId: account.id }, distinct: ["category"], select: { category: true }, orderBy: { category: "asc" } }),
   ]);
 
-  // Block FIX1: an item that does not count against stock is free up to its
-  // daily maximum, or without limit. Any other item's daily maximum caps its
-  // free units too.
-  const places = dateText ? await placesLeftByItem(items.filter((i) => i.maxPerDay !== null), dateText) : new Map<string, number | null>();
-  const freeNow = (item: (typeof items)[number]) => {
-    const left = places.get(item.id) ?? null;
-    if (!countsAgainstStock(item)) return left ?? NO_STOCK_LIMIT;
-    const byStock = freeFor(item);
-    return left === null ? byStock : Math.min(byStock, left);
-  };
+  // Free by unit, by the crew, or up to a daily maximum (see freeOnDate).
+  const free = dateText ? await freeOnDate(account.id, items, dateText) : null;
+  const freeNow = (item: (typeof items)[number]) => free?.get(item.id) ?? 0;
   const shaped = items.map((item) => ({
     ...toPublicItem(item),
     ...(free ? { freeUnits: freeNow(item) } : {}),
