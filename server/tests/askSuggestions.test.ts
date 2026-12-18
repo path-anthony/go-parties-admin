@@ -113,7 +113,7 @@ const reply = (input: ToolInput) => {
 };
 const ask = async (messages: { role: string; content: string }[], extra: Record<string, unknown> = {}) => {
   const r = await fetch(`${base}/api/recommend`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, ...extra }) });
-  return { status: r.status, json: (await r.json()) as { ready: boolean; message: string; suggestions: string[]; items?: { id: string }[]; total?: number } };
+  return { status: r.status, json: (await r.json()) as { ready: boolean; message: string; suggestions: string[]; items?: { id: string }[]; total?: number; offer?: { items: { id: string }[]; total: number | null } | null } };
 };
 
 before(async () => {
@@ -171,12 +171,13 @@ test("the old fixed three never come back for an adult party, even if the model 
 
 test("a 6 year old's birthday can get family suggestions, with the items and the total as before", async () => {
   seen = [];
-  reply({ ready: true, message: "A bar for the grown ups keeps the backyard easy while the kids run around.", item_ids: [itemId, "not-a-real-id"], suggest_concierge: false, suggestions: ["Add something for the parents", "Add a bounce house", "Keep it under $800", "Looks good, book it"] });
+  // Block LAUNCH2: items are offered, never added on their own.
+  reply({ ready: true, message: "A bar for the grown ups keeps the backyard easy while the kids run around.", item_ids: [], cart_action: "none", offer: [{ id: itemId, reason: "Easy for the grown ups." }, { id: "not-a-real-id", reason: "" }], offer_kind: "lineup", suggest_concierge: false, suggestions: ["Add something for the parents", "Add a bounce house", "Keep it under $800", "Looks good, book it"] });
   const r = await ask([{ role: "user", content: "Birthday party for my 6 year old, 15 kids, around $900" }]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual(r.json.suggestions, ["Add something for the parents", "Add a bounce house", "Keep it under $800", "Looks good, book it"]);
   // Picking and pricing are untouched: the real item, its catalog price, the made-up id dropped.
-  assert.deepEqual([r.json.ready, r.json.items?.map((i) => i.id), r.json.total], [true, [itemId], 225]);
+  assert.deepEqual([r.json.offer?.items.map((i) => i.id), r.json.offer?.total], [[itemId], 225]);
 });
 
 test("missing or malformed suggestions are an empty list, the reply still goes out, and nothing is retried", async () => {

@@ -960,3 +960,117 @@ Optional: send the event address with an Ask GO message (`placeId`, or `address`
 - **Follow-up questions.** Before the first lineup Ask GO asks up to three short questions, one per turn, about what is still unknown (the guest of honor's age, guest count, budget, date, indoor or outdoor, yard surface). Expect several `ready: false` replies before the first cart.
 - **Longer conversations.** Up to 30 messages (15 from the customer) before the friendly end (`limit: "conversation"`).
 - **Ages.** Items carry an audience. For a kids party nothing Adults only is offered; for a child under 13 only Kids and All ages items. Nothing changes in the reply shape.
+
+## 29. Ask GO suggests, the customer decides (Block LAUNCH2)
+
+Ask GO no longer puts items in the cart on its own. It OFFERS them, and the customer's next message, or your Add buttons, decide. This replaces the "adding works" note in section 28: a question like "What about a photo booth?" now gets an offer, not an add.
+
+- **Offers.** A question ("What about a photo booth?", "Do you have cartoon inflatables?", "What bar options do you have?") or an idea of Ask GO's own comes back as `offer`: up to 4 items (`kind` "single" or "choice"), each with a short reason, and `cartAction: "none"`.
+- **The first lineup** after the follow-up questions is an offer too: `kind: "lineup"`, up to 20 items.
+- **The cart changes only** when the customer says yes to an offer (or picks items from it), plainly asks to add a specific thing ("add a slide", "put the slide in"), or asks to remove something. Logistics questions never change it.
+- **Ages and dates.** Offers follow the Audience rules (section 28), and when you send `eventDate`, only items free that day are offered.
+
+### The reply: `POST /api/recommend`
+
+Every reply now carries `offer` (an object or `null`) and `offerAnswer` (what the server read about the previous offer: `"accepted"`, `"declined"`, `"unclear"` or `null`).
+
+An offer of one item:
+
+```json
+{
+  "ready": false,
+  "message": "A photo booth would be a hit with this crowd. Want me to add it?",
+  "cartAction": "none",
+  "offerAnswer": null,
+  "offer": {
+    "id": "eyJrIjoic2luZ2xlIiwiaSI6WyJjbXAuLi4iXSwiciI6WyJHdWVzdHMuLi4iXSwidCI6MTc5N30.d8Qm3kX2Lp9...",
+    "kind": "single",
+    "question": "Want me to add it?",
+    "items": [
+      { "id": "cmp...", "name": "Photo Booth", "price": 400, "priceUnit": "per event", "photoUrl": "https://...", "reason": "Guests leave with prints and it fills the quiet stretch after dinner." }
+    ],
+    "total": 400
+  },
+  "suggestions": ["Yes, add it", "Something else"],
+  "guestCount": 40,
+  "occasion": "Graduation"
+}
+```
+
+A choice (`kind: "choice"`, 2 to 4 items, `question: "Would any of these work for your party?"`) and a lineup (`kind: "lineup"`, up to 20 items, `question: "Want me to add these to your cart?"`) have the same shape. `offer.total` is what the offered items cost together by the one pricing rule (`null`, with `guestCountNeeded: true`, when a per-guest item has no guest count yet).
+
+Show the offer as cards: photo, name, price and unit, the reason, and an Add button on each; for a lineup also an "Add all" button. Never add anything to the cart from an offer yourself; send the answer back and use the cart the reply returns.
+
+### Sending the answer back
+
+Send the latest offer back with the next message as `offer`. Always send it while that offer is the latest one, whatever the customer types.
+
+Accepted from the cards (the ids the customer added; for "Add all", every id):
+
+```json
+{
+  "messages": [ "...", { "role": "user", "content": "Add the photo booth" } ],
+  "cart": [ { "itemId": "cmdj...", "quantity": 1 } ],
+  "offer": { "id": "eyJrIjoic2luZ2xl...d8Qm3kX2Lp9...", "accept": ["cmp..."] }
+}
+```
+
+Declined from the cards:
+
+```json
+{ "messages": [ "...", { "role": "user", "content": "Not this one" } ], "offer": { "id": "eyJrIjoic2luZ2xl...d8Qm3kX2Lp9...", "decline": true } }
+```
+
+Typed instead (the customer writes "yes", "sure", "the second one", "the unicorn one", "no", "something else"): send just the id and the server reads the words.
+
+```json
+{ "messages": [ "...", { "role": "user", "content": "yes" } ], "offer": { "id": "eyJrIjoic2luZ2xl...d8Qm3kX2Lp9..." } }
+```
+
+The reply to a yes adds exactly those items:
+
+```json
+{
+  "ready": true,
+  "message": "Done, the photo booth is in your cart. Anything else?",
+  "cartAction": "add",
+  "offerAnswer": "accepted",
+  "items": [ { "id": "cmdj...", "name": "DJ Package", "quantity": 1 }, { "id": "cmp...", "name": "Photo Booth", "quantity": 1 } ],
+  "added": ["cmp..."],
+  "removed": [],
+  "total": 1000,
+  "offer": null
+}
+```
+
+The reply to a no adds nothing and may carry a new, different offer:
+
+```json
+{ "ready": false, "message": "No problem. A cotton candy station could be fun instead. Want me to add it?", "cartAction": "none", "offerAnswer": "declined", "offer": { "id": "...", "kind": "single", "question": "Want me to add it?", "items": [ { "id": "cmc...", "name": "Cotton Candy", "price": 150, "priceUnit": "each", "photoUrl": null, "reason": "A sweet treat guests can grab anytime." } ], "total": 150 } }
+```
+
+An unclear answer ("yes" to a choice of three, "maybe") gets one short question, and `offer` is the SAME offer again (same id), so keep the cards up.
+
+- `accept` ids that were not in that offer, or that the party may not have (age, date), are ignored.
+- An offer id is signed by the server and expires after a day; a changed or old one is ignored as if none were sent.
+- A message that is not an answer ("Do you have face painting?") drops the pending offer and is handled as a new request.
+
+### What to read and what to send
+
+| Read in the reply | Meaning |
+|---|---|
+| `offer` | The offer to show as cards, or `null` |
+| `offer.id` | Send it back with the next message |
+| `offer.kind` | `single`, `choice` or `lineup` |
+| `offer.question` | The question to show above the cards |
+| `offer.items[]` | `id`, `name`, `price`, `priceUnit`, `photoUrl`, `reason` |
+| `offer.total` | Total of the offered items |
+| `offerAnswer` | What the server read about the previous offer |
+| `cartAction`, `items`, `added`, `removed`, `total` | As before; `items` is the whole cart when it changed |
+
+| Send with a message | When |
+|---|---|
+| `offer: { id }` | Always, while an offer is the latest one |
+| `offer: { id, accept: [ids] }` | The customer pressed Add (or Add all) |
+| `offer: { id, decline: true }` | The customer dismissed the cards |
+| `eventDate: "YYYY-MM-DD"` | When the party's date is known, so only free items are offered |

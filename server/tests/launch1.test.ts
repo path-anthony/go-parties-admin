@@ -1,6 +1,7 @@
 // Block LAUNCH1. Ask GO fixes and the delivery radius. First the rules with no
 // database, then over HTTP on a throwaway database with Google Maps and the
-// model replaced: "What about a photo booth?" adds it, "what if it rains?"
+// model replaced: "What about a photo booth?" is no longer blocked (since
+// Block LAUNCH2 it is offered, see launch2.test.ts), "what if it rains?"
 // changes nothing and the reply says so, a 6 year old's party never gets an
 // adults only item, 59 miles books, 61 miles becomes a request with no
 // payment. No test calls Google, Anthropic, Stripe or Twilio.
@@ -222,7 +223,7 @@ const model = (...inputs: ToolInput[]) => {
     return { stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_zz", name: "respond_to_party_request", input }] } as unknown as Pick<Anthropic.Message, "content" | "stop_reason">;
   });
 };
-type AskReply = { ready: boolean; message: string; cartAction: string; items?: { id: string; name: string }[]; limit?: string; deliveryArea?: { outside: boolean; miles: number; message: string } };
+type AskReply = { ready: boolean; message: string; cartAction: string; items?: { id: string; name: string }[]; offer?: { items: { id: string }[] } | null; limit?: string; deliveryArea?: { outside: boolean; miles: number; message: string } };
 const ask = async (messages: { role: string; content: string }[], extra: Record<string, unknown> = {}) => {
   const r = await realFetch(`${base}/api/recommend`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, ...extra }) });
   return { status: r.status, json: (await r.json()) as AskReply };
@@ -233,12 +234,12 @@ const lineupTalk = [
   { role: "assistant", content: "Here is a lineup that fits." },
 ];
 
-test('"What about a photo booth?" adds it', async () => {
-  model({ ready: true, message: "Added a photo booth, it fits the party well.", cart_action: "add", item_ids: [ids.photo], suggest_concierge: false, suggestions: [] });
+test('"What about a photo booth?" is not blocked: since Block LAUNCH2 it is offered', async () => {
+  model({ ready: true, message: "A photo booth fits the party well. Want me to add it?", cart_action: "none", item_ids: [], offer: [{ id: ids.photo, reason: "Pictures to keep." }], offer_kind: "single", suggest_concierge: false, suggestions: [] });
   const r = await ask([...lineupTalk, { role: "user", content: "What about a photo booth?" }], { cart: [{ itemId: ids.chair, quantity: 10 }] });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.equal(r.json.cartAction, "add");
-  assert.deepEqual(r.json.items?.map((i) => i.id).sort(), [ids.chair, ids.photo].sort());
+  assert.equal(r.json.cartAction, "none");
+  assert.deepEqual(r.json.offer?.items.map((i) => i.id), [ids.photo]);
   assert.equal(seen.length, 1, "allowed the first time, no retry");
 });
 
@@ -262,21 +263,22 @@ test('"what if it rains?" changes nothing; when the model changes it anyway the 
 });
 
 test("a 6 year old's party never gets an adults only item", async () => {
-  model({ ready: true, message: "A lineup for a six year old's birthday with room to play.", cart_action: "replace", item_ids: [ids.cigar, ids.bounce, ids.axe, ids.photo], suggest_concierge: false, suggestions: [] });
+  // Since Block LAUNCH2 the lineup is offered, not added; the age rule holds either way.
+  model({ ready: true, message: "A lineup for a six year old's birthday with room to play. Want me to add these to your cart?", cart_action: "none", item_ids: [], offer: [ids.cigar, ids.bounce, ids.axe, ids.photo].map((id) => ({ id, reason: "" })), offer_kind: "lineup", suggest_concierge: false, suggestions: [] });
   const r = await ask([{ role: "user", content: "Birthday for my 6 year old, 20 kids, about $1500, in the backyard on grass" }]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  const got = (r.json.items ?? []).map((i) => i.id);
+  const got = (r.json.offer?.items ?? []).map((i) => i.id);
   assert.ok(!got.includes(ids.cigar), "no adults only item");
   assert.ok(!got.includes(ids.axe), "nothing teens and adults for a young child");
   assert.deepEqual(got.sort(), [ids.bounce, ids.photo].sort());
   const sys = systemText(seen[0]);
   assert.doesNotMatch(sys, /Cigar Bar/, "the model never even sees it");
   assert.match(sys, /Castle Bounce House, category: Bounce Houses, price: \$250 \(each\), for: kids/);
-  assert.match(r.json.message, /Not everything you asked for is in our catalog for this party/);
+  assert.equal(seen.length, 3, "the model was corrected twice and still offered them; they were dropped");
   // A bachelor party may have it.
-  model({ ready: true, message: "A cigar bar for the bachelor party, and a photo booth.", cart_action: "replace", item_ids: [ids.cigar, ids.photo], suggest_concierge: false, suggestions: [] });
+  model({ ready: true, message: "A cigar bar for the bachelor party, and a photo booth. Want me to add these?", cart_action: "none", item_ids: [], offer: [{ id: ids.cigar, reason: "" }, { id: ids.photo, reason: "" }], offer_kind: "lineup", suggest_concierge: false, suggestions: [] });
   const adult = await ask([{ role: "user", content: "Bachelor party for 20, $3000" }]);
-  assert.deepEqual((adult.json.items ?? []).map((i) => i.id).sort(), [ids.cigar, ids.photo].sort());
+  assert.deepEqual((adult.json.offer?.items ?? []).map((i) => i.id).sort(), [ids.cigar, ids.photo].sort());
 });
 
 test("follow-up questions: at most three, then the lineup; the conversation runs to 30 messages", async () => {
@@ -296,10 +298,10 @@ test("follow-up questions: at most three, then the lineup; the conversation runs
     { role: "assistant", content: "Roughly what budget?" },
     { role: "user", content: "Around $800" },
   ];
-  model({ ready: true, message: "Here is a lineup for fifteen kids turning seven.", cart_action: "replace", item_ids: [ids.bounce], suggest_concierge: false, suggestions: [] });
+  model({ ready: true, message: "Here is a lineup for fifteen kids turning seven. Want me to add these to your cart?", cart_action: "none", item_ids: [], offer: [{ id: ids.bounce, reason: "" }], offer_kind: "lineup", suggest_concierge: false, suggestions: [] });
   const r = await ask(three);
-  assert.match(systemText(seen[0]), /You have asked your follow-up questions\. Build the first lineup now/);
-  assert.deepEqual((r.json.items ?? []).map((i) => i.id), [ids.bounce]);
+  assert.match(systemText(seen[0]), /You have asked your follow-up questions\. Offer the first lineup now/);
+  assert.deepEqual([r.json.cartAction, (r.json.offer?.items ?? []).map((i) => i.id)], ["none", [ids.bounce]]);
   // 29 messages are answered; 31 get the friendly end.
   const long = (n: number) => Array.from({ length: n }, (_, i) => ({ role: i % 2 === 0 ? "user" : "assistant", content: i % 2 === 0 ? `Question number ${i}` : `Answer number ${i}` }));
   model({ ready: false, message: "Happy to keep going with this one.", cart_action: "none", item_ids: [], suggest_concierge: false, suggestions: [] });

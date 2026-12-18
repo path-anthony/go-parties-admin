@@ -6,11 +6,13 @@ import { aiGate, companyPhone } from "../ai.js";
 import { audienceOf, cleanSuggestions, starterPrompts } from "../askSuggestions.js";
 import { applyCartAction, isLogisticsQuestion, parseAskCart, type CartAction, type CartLine } from "../askCart.js";
 import { AUDIENCE_LABELS, audienceOfItem, mayOffer, partyAudience, type PartyAudience } from "../askAudience.js";
+import { MAX_CHOICE, MAX_LINEUP, OFFER_QUESTIONS, cleanReason, isDirectAdd, offerKindFor, readOffer, readOfferAnswer, signOffer, type OfferKind } from "../askOffer.js";
+import { freeOnDate } from "../freeOnDate.js";
 import { type AreaCheck, checkDeliveryArea, publicArea } from "../deliveryArea.js";
 import { lookupAddress } from "../addressLookup.js";
 import { settleOccasion } from "../occasionText.js";
 import { PricingError, isPerGuestUnit, priceCart } from "../pricing.js";
-import { todayEastern } from "../validate.js";
+import { INVALID, normalizeDate, todayEastern } from "../validate.js";
 import { botCheck } from "../botCheck.js";
 import { contactLine, leadContactFrom, type LeadContact } from "../leadContact.js";
 import { getDefaultStatus } from "../leadStatuses.js";
@@ -130,10 +132,10 @@ const INSTRUCTIONS =
   "bounce houses and water slides depend on it. Never ask about something the customer already told you, " +
   "in this message or an earlier one. After three follow-up questions, or as soon as you know the occasion, " +
   "a rough guest count and a budget signal and nothing important is left, or the moment the customer says " +
-  "to go ahead ('just show me something'), build the first lineup with what you know. Budget has three " +
+  "to go ahead ('just show me something'), offer the first lineup with what you know. Budget has three " +
   "states: never mentioned (ask once), declined ('no budget', 'money's not an issue': lean toward the " +
   "highest-value items across categories and never ask again), or a real number (build within or close " +
-  "to it). Recommend at most 20 items.\n\n" +
+  "to it). A lineup is at most 20 items.\n\n" +
   "Ages: match items to the people at the party. A catalog line marked 'for: kids', 'for: teens and adults' " +
   "or 'for: adults only (21+)' suits only those ages; every other item suits all ages. Never offer an adults " +
   "only item for a kids party, and when a child's age is given, prefer items for kids or all ages.\n\n" +
@@ -160,16 +162,26 @@ const INSTRUCTIONS =
   "anything adult only for a kids party. Each line is 6 words or fewer, with no punctuation at the end, no " +
   "emoji and no quotation marks. Never repeat a line the customer has already sent. The suggestions never " +
   "change which items you pick or what you say.\n\n" +
-  "The cart: the customer may already have a cart, shown after the catalog as 'The customer's cart right now'; " +
-  "when it is not shown, the cart is empty. " +
-  "Never change it unless the customer asks for a change. A question about delivery, setup, space, power, " +
-  "water, weather or rain, timing, payment, prices or policies is answered in two or three plain sentences " +
-  "and the cart stays exactly as it is: cart_action none. Only when the customer asks to add, remove, swap, " +
-  "lower the total, change the size, or start over do you change it. An add asked as a question ('What " +
-  "about a photo booth?', 'Could you put in some games?') is a request to add: do it. Only then: add (item_ids are the items to add), " +
-  "remove (item_ids are the items to take out), or replace (item_ids are the whole new cart). Building the " +
-  "first lineup when there is no cart is replace. If you don't know an answer, say so and offer a person: " +
-  "call or text GO. Never invent a fee, a size or a rule.\n\n" +
+  "You suggest, the customer decides. You NEVER put an item in the cart on your own. The cart: the customer " +
+  "may already have one, shown after the catalog as 'The customer's cart right now'; when it is not shown, it " +
+  "is empty.\n" +
+  "- Offers. When the customer asks about something ('What about a photo booth?', 'Do you have cartoon " +
+  "inflatables?', 'What bar options do you have?'), or when you have an idea of your own, OFFER it: put up to " +
+  "4 matching catalog items in offer, each with a one-sentence reason it fits this party, set offer_kind to " +
+  "single (one item) or choice (two to four), keep cart_action none, and end your message with a question " +
+  "such as 'Want me to add it?' or 'Would any of these work for your party?'. Example: 'A cotton candy " +
+  "machine would be a hit with this crowd. Want me to add it?'\n" +
+  "- The first lineup is an offer too: offer_kind lineup, up to 20 items, and ask 'Want me to add these to " +
+  "your cart?'.\n" +
+  "- add: only when the customer plainly tells you to add a specific thing ('add a photo booth', 'put the " +
+  "slide in'). item_ids are what to add.\n" +
+  "- remove: when the customer asks to take something out. item_ids are what to remove.\n" +
+  "- A yes or no to your last offer is read by the server, which tells you what happened in a note; follow " +
+  "the note.\n" +
+  "- A question about delivery, setup, space, power, water, weather or rain, timing, payment, prices or " +
+  "policies is answered in two or three plain sentences: cart_action none.\n" +
+  "Never say an item was added or removed unless cart_action does exactly that. If you don't know an " +
+  "answer, say so and offer a person: call or text GO. Never invent a fee, a size or a rule.\n\n" +
   "Prices: an item marked (per guest) costs its price times the guest count, so 100 guests of a $10 per " +
   "guest item is $1,000. Check the budget with that math, and always put the guest count you are using in " +
   "guest_count. Everything else costs its price once per unit.\n\n" +
@@ -211,18 +223,16 @@ export const RESPOND_TOOL: Anthropic.Tool = {
       ready: {
         type: "boolean",
         description:
-          "True when you build or change the lineup. Before the first lineup it is false while you are still " +
-          "asking a follow-up question (at most three in the conversation, one per turn, only about what is " +
-          "unknown), and true once you have asked enough, have the occasion, a rough guest count and a budget " +
-          "signal, or the customer said to go ahead.",
+          "False while you are still asking a follow-up question before the first lineup (at most three in the " +
+          "conversation, one per turn, only about what is unknown). True once you offer items or change the cart.",
       },
       message: {
         type: "string",
         description:
           "If ready is false: one short, casual follow-up question, 1-3 sentences, about one thing still " +
           "unknown (the occasion, a child's age, the guest count, the budget, the date, indoor or outdoor, the " +
-          "yard surface). If ready is true: a short closing line, 1-3 sentences, on why these items fit. Never " +
-          "say an item was added or removed unless cart_action does exactly that.",
+          "yard surface). With an offer: 1-3 sentences on why these fit, ending with the question (for example " +
+          "'Want me to add it?'). Never say an item was added or removed unless cart_action does exactly that.",
       },
       suggest_concierge: {
         type: "boolean",
@@ -236,19 +246,34 @@ export const RESPOND_TOOL: Anthropic.Tool = {
         type: "array",
         items: { type: "string" },
         description:
-          "Only used when cart_action is add, remove or replace: the items that action applies to (see " +
-          "cart_action), taken only from the catalog provided, at most 20. With a real budget, build within or close to it. When the customer explicitly declined to give " +
-          "one, lean toward the highest-value items across categories, this is 'show me what's possible', not " +
-          "a safe middle. Leave empty when ready is false.",
+          "Only used when cart_action is add or remove: the exact catalog ids that action applies to. Empty " +
+          "otherwise.",
       },
       cart_action: {
         type: "string",
-        enum: ["none", "add", "remove", "replace"],
+        enum: ["none", "add", "remove"],
         description:
-          "What this reply does to the customer's cart. none: the cart stays exactly as it is (every question, " +
-          "every reply that only asks something, and any turn where the customer did not ask for a change). add: " +
-          "item_ids are added. remove: item_ids are taken out. replace: item_ids are the whole new cart (the " +
-          "first lineup, or when the customer asks to start over or rebuild it).",
+          "What this reply does to the cart. none: nothing changes (every question, every offer, every " +
+          "follow-up). add: only when the customer plainly told you to add a specific thing; item_ids are added. " +
+          "remove: item_ids are taken out.",
+      },
+      offer: {
+        type: "array",
+        description:
+          "The items you are offering, never added: up to 4 for single or choice, up to 20 for a lineup. Each " +
+          "with its exact catalog id and a one-sentence reason it fits this party. With a real budget, keep a " +
+          "lineup within or close to it; when the customer declined a budget, lean toward the highest-value " +
+          "items. Empty when you are not offering anything.",
+        items: {
+          type: "object",
+          properties: { id: { type: "string" }, reason: { type: "string" } },
+          required: ["id", "reason"],
+        },
+      },
+      offer_kind: {
+        type: "string",
+        enum: ["none", "single", "choice", "lineup"],
+        description: "single: one item. choice: two to four to pick from. lineup: the first full lineup. none: no offer.",
       },
       guest_count: {
         type: "integer",
@@ -260,13 +285,13 @@ export const RESPOND_TOOL: Anthropic.Tool = {
         description:
           "2 to 4 short replies the customer could tap to send next, in their own words, 6 words or fewer each, " +
           "no punctuation at the end, no emoji. When ready is false: plausible answers to the one question in " +
-          "message (for budget: dollar ranges that fit this party, plus 'Not sure yet'). When ready is true: " +
-          "next moves that fit this party and this lineup, such as adding a fitting category, lowering the " +
-          "total, changing the size, or 'Looks good, book it'. They must fit the occasion and audience of this " +
+          "message (for budget: dollar ranges that fit this party, plus 'Not sure yet'). With an offer: answers " +
+          "to its question, such as 'Yes, add it', 'Something else' or, for a choice, 'The first one'. Otherwise: " +
+          "next moves that fit this party, such as another category, lowering the total, or changing the size. They must fit the occasion and audience of this " +
           "conversation: nothing about kids or parents for an adult party, nothing adult only for a kids party.",
       },
     },
-    required: ["ready", "message", "item_ids", "suggest_concierge", "suggestions", "cart_action"],
+    required: ["ready", "message", "item_ids", "suggest_concierge", "suggestions", "cart_action", "offer", "offer_kind"],
   },
 };
 
@@ -363,17 +388,36 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
   // Block LAUNCH1: the items this party may be offered. An adults only item
   // never reaches the model for a kids party, and cannot be added.
   const party: PartyAudience = partyAudience(`${occ.conflict ? "" : (subOcc ?? "")} ${customerText}`);
-  const offerable = catalogItems.filter((item) => mayOffer(party, item.audience));
+  // Block LAUNCH2: and, when the store sends the party's date, only items
+  // that are free that day.
+  const dateText = eventDateOf((req.body ?? {}).eventDate);
+  const free = dateText ? await freeOnDate(account.id, catalogItems, dateText) : null;
+  const offerable = catalogItems.filter((item) => mayOffer(party, item.audience) && (!free || (free.get(item.id) ?? 0) > 0));
   const offerById = new Map(offerable.map((item) => [item.id, item]));
   const lastUser = messages[messages.length - 1].content;
   // Block LAUNCH1: the delivery area, when the store sends the event address.
   const area = await askGoArea(account.id, req.body ?? {});
+  const secret = process.env.COOKIE_SECRET ?? "";
+
+  // Block LAUNCH2: the offer on the table and what the customer said to it
+  // (the store's Add buttons, or plain words). A yes adds exactly what was
+  // offered and accepted; nothing else ever reaches the cart without the
+  // customer saying so.
+  const decision = decideOnOffer((req.body ?? {}).offer, lastUser, secret, offerById);
+  const names = (ids: string[]) => ids.map((id) => catalogById.get(id)?.name ?? id).join(", ");
+  const afterDecision = decision.answer === "accepted" ? applyCartAction(current, "add", decision.acceptIds, offerById) : current;
+
   const baseNotes: string[] = [];
   if (party.childAge !== null && party.childAge < 13) baseNotes.push(`The guest of honor is ${party.childAge}. The catalog above holds only items for kids or all ages.`);
   else if (party.kidsParty) baseNotes.push("This is a kids party. The catalog above holds no adults only items.");
+  if (dateText) baseNotes.push(`The party is on ${dateText}. The catalog above holds only items free that day.`);
   const followUps = messages.filter((m) => m.role === "assistant").length;
-  if (current.length === 0 && followUps >= MAX_FOLLOW_UPS) baseNotes.push("You have asked your follow-up questions. Build the first lineup now with what you know: ready true, cart_action replace.");
+  if (current.length === 0 && followUps >= MAX_FOLLOW_UPS && !decision.answer) baseNotes.push("You have asked your follow-up questions. Offer the first lineup now with what you know: offer_kind lineup, cart_action none.");
   if (area?.outside && area.message) baseNotes.push(`The event address is ${area.miles} miles away, outside GO's delivery area. Tell the customer this, in these words: "${area.message}" Then keep helping them plan.`);
+  if (decision.answer === "accepted" && decision.acceptIds.length > 0) baseNotes.push(`The customer said yes to: ${names(decision.acceptIds)}. The server has added them; the cart above already shows them. Confirm that in one short sentence, set cart_action none, and do not offer those items again. You may offer one new idea that fits, or ask what else they need.`);
+  if (decision.answer === "accepted" && decision.acceptIds.length === 0) baseNotes.push("The customer said yes, but what they picked is no longer available for this party. Nothing was added. Say so plainly and offer something similar. cart_action none.");
+  if (decision.answer === "declined") baseNotes.push(`The customer said no to your offer of: ${names(decision.offeredIds)}. Nothing was added. Do not offer those again. Offer something different, or ask what they would like instead. cart_action none.`);
+  if (decision.answer === "unclear") baseNotes.push(`It is not clear which of your offered items the customer wants (${decision.offeredIds.map((id, i) => `${i + 1}. ${catalogById.get(id)?.name ?? id}`).join("; ")}). Ask one short question to find out. cart_action none, offer_kind none.`);
 
   let message = "";
   let requestedIds: string[] = [];
@@ -382,20 +426,25 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
   let modelGuests: number | null = null;
   // Block G1: the tap-to-send replies, from the same call as the message.
   let suggestions: string[] = [];
-  let next: CartLine[] = current;
+  let next: CartLine[] = afterDecision;
   // Block LAUNCH1: whether the server undid the model's change, and the ids
   // it asked for that are not in the catalog this party may use.
   let overridden = false;
   let unknownIds: string[] = [];
+  // Block LAUNCH2: what the model offered (checked), and its kind.
+  let offered: { id: string; reason: string }[] = [];
+  let offerKind: OfferKind | null = null;
+  let offerUnknown: string[] = [];
+  let converted = false;
   let notes = baseNotes;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const response = await callModel({
       model: MODEL,
-      // Room for a 1-3 sentence line, 20 catalog ids (the ids are long) and
-      // up to four short suggested replies.
-      max_tokens: 2304,
-      system: buildSystem(offerable, occ.conflict ? null : subOcc, { lines: current, total: cartTotal(current, storeGuests).total, guestCount: storeGuests }, notes),
+      // Room for a 1-3 sentence line, up to 20 offered ids with a reason each
+      // (the ids are long) and up to four short suggested replies.
+      max_tokens: 4096,
+      system: buildSystem(offerable, occ.conflict ? null : subOcc, { lines: afterDecision, total: cartTotal(afterDecision, storeGuests).total, guestCount: storeGuests }, notes),
       messages: messages.map((m) => ({ role: m.role, content: m.content })),
       tools: [RESPOND_TOOL],
       tool_choice: { type: "tool", name: "respond_to_party_request" },
@@ -409,8 +458,7 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
       continue;
     }
 
-    const input = toolUse.input as { ready?: unknown; message?: unknown; item_ids?: unknown; suggest_concierge?: unknown; suggestions?: unknown; cart_action?: unknown; guest_count?: unknown };
-    const ready = input.ready === true;
+    const input = toolUse.input as { ready?: unknown; message?: unknown; item_ids?: unknown; suggest_concierge?: unknown; suggestions?: unknown; cart_action?: unknown; guest_count?: unknown; offer?: unknown; offer_kind?: unknown };
     suggestConcierge = input.suggest_concierge === true;
     message = typeof input.message === "string" ? input.message : "";
     // Missing or malformed suggestions are an empty list, never a reason to
@@ -420,75 +468,111 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
       ? input.item_ids.filter((id): id is string => typeof id === "string").slice(0, MAX_RECOMMENDED_ITEMS)
       : [];
     modelGuests = typeof input.guest_count === "number" && Number.isInteger(input.guest_count) && input.guest_count >= 1 && input.guest_count <= 5000 ? input.guest_count : null;
-    // An older model answer with no cart_action: a ready lineup is a replace.
+    let modelOffer = Array.isArray(input.offer)
+      ? input.offer.flatMap((o) => (o && typeof o === "object" && typeof (o as { id?: unknown }).id === "string" ? [{ id: (o as { id: string }).id, reason: cleanReason((o as { reason?: unknown }).reason) }] : [])).slice(0, MAX_LINEUP)
+      : [];
+    let saidKind = input.offer_kind;
     const said = input.cart_action;
-    action = said === "add" || said === "remove" || said === "replace" || said === "none" ? said : ready && requestedIds.length > 0 ? "replace" : "none";
-    // The backstop behind the prompt: a logistics question never changes the
-    // cart. When the model tried, it is asked again with a note, so the reply
-    // never claims a change that did not happen.
+    action = said === "add" || said === "remove" ? said : "none";
+    // An older answer that rebuilds the cart: that is a lineup, offered.
+    if (said === "replace" && requestedIds.length > 0) {
+      modelOffer = requestedIds.map((id) => ({ id, reason: "" }));
+      saidKind = "lineup";
+    }
+    // Block LAUNCH1: a logistics question never changes the cart.
     overridden = action !== "none" && isLogisticsQuestion(lastUser);
     if (overridden) action = "none";
-    // Adds and lineups use only what this party may have; a remove may take
-    // out anything already in the cart.
-    unknownIds = action === "add" || action === "replace" ? requestedIds.filter((id) => !offerById.has(id)) : [];
-    next = applyCartAction(current, action, requestedIds, action === "remove" ? catalogById : offerById);
+    // Block LAUNCH2: Ask GO only adds what the customer plainly asked for.
+    // Anything else it "added" becomes an offer the customer can say yes to,
+    // and the model is asked to word it as one.
+    converted = action === "add" && (decision.answer !== null || !isDirectAdd(lastUser));
+    if (converted) {
+      modelOffer = [...requestedIds.map((id) => ({ id, reason: "" })), ...modelOffer];
+      action = "none";
+    }
+    // A turn that answers an offer changes nothing more; the server already did.
+    if (decision.answer !== null && action !== "none") action = "none";
+    // Adds use only what this party may have; a remove may take out anything.
+    unknownIds = action === "add" ? requestedIds.filter((id) => !offerById.has(id)) : [];
+    next = applyCartAction(afterDecision, action, requestedIds, action === "remove" ? catalogById : offerById);
 
-    // A change that leaves nothing to show (an add or a lineup with no real
-    // items) is as useless as an empty message: retried.
-    const emptyChange = (action === "add" || action === "replace") && next.length === 0;
-    const usable = message.trim().length >= MIN_MESSAGE_LENGTH && !emptyChange;
-    if (usable && !overridden && unknownIds.length === 0) break;
+    // The offer: real, offerable, not already in the cart, each once.
+    const inCart = new Set(next.map((l) => l.id));
+    const seenIds = new Set<string>();
+    offerUnknown = modelOffer.filter((o) => !offerById.has(o.id)).map((o) => o.id);
+    const kind = modelOffer.length > 0 ? offerKindFor(saidKind, modelOffer.length) : null;
+    offered = modelOffer.filter((o) => offerById.has(o.id) && !inCart.has(o.id) && !seenIds.has(o.id) && seenIds.add(o.id)).slice(0, kind === "lineup" ? MAX_LINEUP : MAX_CHOICE);
+    offerKind = offered.length > 0 ? (kind === "lineup" ? "lineup" : offered.length === 1 ? "single" : "choice") : null;
+    if (decision.answer === "unclear") {
+      offered = [];
+      offerKind = null;
+    }
+
+    const emptyAdd = action === "add" && next.length === afterDecision.length;
+    const usable = message.trim().length >= MIN_MESSAGE_LENGTH && !emptyAdd;
+    if (usable && !overridden && !converted && unknownIds.length === 0 && offerUnknown.length === 0) break;
     console.warn(
-      `[recommend] attempt ${attempt}: ${overridden ? "the model changed the cart on a logistics question" : unknownIds.length > 0 ? `${unknownIds.length} id(s) not offerable` : "degenerate response"} (action=${action}, ids=${requestedIds.length}, stop=${response.stop_reason}, message length ${message.length})`,
+      `[recommend] attempt ${attempt}: ${overridden ? "the model changed the cart on a logistics question" : unknownIds.length + offerUnknown.length > 0 ? `${unknownIds.length + offerUnknown.length} id(s) not offerable` : "degenerate response"} (action=${action}, ids=${requestedIds.length}, offer=${modelOffer.length}, stop=${response.stop_reason}, message length ${message.length})`,
     );
     if (overridden) notes = [...baseNotes, "Correction: the customer's last message is a question about logistics. Answer it in two or three plain sentences, set cart_action to none, and do not say anything was added, removed or changed."];
-    else if (unknownIds.length > 0) notes = [...baseNotes, `Correction: these ids are not in the catalog above: ${unknownIds.slice(0, 10).join(", ")}. Use only exact ids from the catalog above. If nothing there fits, set cart_action to none and say so plainly.`];
+    else if (converted) notes = [...baseNotes, "Correction: the customer did not plainly ask you to add anything, so you may not add. Offer the items instead (offer and offer_kind), keep cart_action none, and end with a question such as 'Want me to add it?'. Do not say anything was added."];
+    else if (unknownIds.length + offerUnknown.length > 0) notes = [...baseNotes, `Correction: these ids are not in the catalog above: ${[...unknownIds, ...offerUnknown].slice(0, 10).join(", ")}. Use only exact ids from the catalog above. If nothing there fits, say so plainly and offer nothing.`];
     if (usable && attempt === MAX_ATTEMPTS) break;
   }
 
-  // Block LAUNCH1: what the reply may say after the server's checks.
+  // Block LAUNCH1 and LAUNCH2: what the reply may say after the checks.
   if (overridden) {
     const phone = await companyPhone();
     message = `I kept your cart as it is. Ask me that again, or call or text us${phone ? ` at ${phone}` : ""} and we'll answer it for you.`;
-  } else if ((action === "add" || action === "replace") && unknownIds.length > 0) {
-    const same = next.length === current.length && next.every((l) => current.some((c) => c.id === l.id));
-    if (same || next.length === 0) {
+  } else if (action === "add" && unknownIds.length > 0) {
+    if (next.length === afterDecision.length) {
       action = "none";
-      next = current;
       message = "I couldn't find that one in our catalog for this party. Can you tell me a bit more about what you're after?";
     } else {
       message = `${message.trim()} Not everything you asked for is in our catalog for this party, so your cart shows only what I could add.`;
     }
+  } else if (converted && offered.length > 0 && offerKind) {
+    // The model kept "adding": the reply offers instead, in plain words.
+    const list = offered.map((o) => catalogById.get(o.id)?.name ?? o.id);
+    message = offerKind === "single" ? `Here's an idea for your party: ${list[0]}. ${OFFER_QUESTIONS.single}` : `Here are some ideas for your party: ${list.join(", ")}. ${OFFER_QUESTIONS[offerKind]}`;
+  } else if (offerUnknown.length > 0 && offered.length === 0 && decision.answer === null) {
+    message = "I couldn't find a match for that in our catalog for this party. Can you tell me a bit more about what you're after?";
   }
 
-  if (message.trim().length < MIN_MESSAGE_LENGTH || ((action === "add" || action === "replace") && next.length === 0)) {
+  if (message.trim().length < MIN_MESSAGE_LENGTH) {
     return res.status(502).json({ error: "Model did not return a usable response" });
   }
 
   const guestCount = modelGuests ?? storeGuests;
+  // The offer as the store shows it: cards with an Add button each. An
+  // unclear answer keeps the same offer on the table.
+  const offerOut =
+    decision.answer === "unclear" && decision.token
+      ? publicOffer(decision.token, decision.kind as OfferKind, decision.offeredIds.map((id) => ({ id, reason: decision.reasons.get(id) ?? "" })), catalogById, guestCount)
+      : offered.length > 0 && offerKind
+        ? publicOffer(signOffer({ kind: offerKind, ids: offered.map((o) => o.id), reasons: offered.map((o) => o.reason) }, secret), offerKind, offered, catalogById, guestCount)
+        : null;
+  // The cart changed by the customer's yes, a plain add, or a remove.
+  const cartAction: CartAction = decision.answer === "accepted" && decision.acceptIds.length > 0 ? "add" : action;
   // What stays the same in every reply: the occasion read from the chat and
   // the guest count, so the store can show them and send them back.
-  const common = { suggestConcierge, suggestions, cartAction: action, guestCount, occasion: occ.occasion, ...(area ? { deliveryArea: publicArea(area) } : {}) };
+  const common = { suggestConcierge, suggestions, cartAction, guestCount, occasion: occ.occasion, offer: offerOut, offerAnswer: decision.answer, ...(area ? { deliveryArea: publicArea(area) } : {}) };
 
-  if (action === "none") {
+  const changed = next.length !== current.length || next.some((l) => !current.some((c) => c.id === l.id));
+  if (!changed) {
     // The cart is untouched. ready stays false so a store that only knows
     // "ready means a new lineup" keeps the cart it has.
-    return res.json({ ready: false, message, ...common, suggestConcierge: current.length > 0 ? suggestConcierge : false });
+    return res.json({ ready: false, message, ...common, cartAction: "none", suggestConcierge: current.length > 0 || offerOut ? suggestConcierge : false });
   }
 
-  const droppedIds = requestedIds.filter((id) => !catalogById.has(id));
-  if (droppedIds.length > 0) {
-    console.warn(`[recommend] dropped ${droppedIds.length} id(s) not in the catalog`);
-  }
   // Block FIX1: the cart's total by the one pricing rule.
   const { total, guestCountNeeded } = cartTotal(next, guestCount);
   const recommended = next.map((l) => catalogById.get(l.id)).filter((item): item is (typeof catalogItems)[number] => item !== undefined);
   logLead(account.id, who, theme, toLeadItems(recommended), total ?? 0, suggestConcierge, occ);
 
   // What goes back to the customer is the same allowlist the public catalog
-  // uses, nothing internal. items is the whole cart after the change (so a
-  // store that replaces its cart on every lineup still ends up right);
-  // added and removed say what changed.
+  // uses, nothing internal. items is the whole cart after the change; added
+  // and removed say what changed.
   const items = next.map((l) => ({ ...toPublicItem(catalogById.get(l.id) as (typeof catalogItems)[number]), quantity: l.quantity }));
   const before = new Set(current.map((l) => l.id));
   const after = new Set(next.map((l) => l.id));
@@ -503,6 +587,73 @@ router.post("/", botCheck("recommend", { minAgeApplies: (req) => Array.isArray(r
     ...(guestCountNeeded ? { guestCountNeeded: true } : {}),
   });
 });
+
+// Block LAUNCH2. The party's date, when the store sends it: today or later,
+// as YYYY-MM-DD. Anything else is ignored.
+function eventDateOf(value: unknown): string | null {
+  const d = normalizeDate(value);
+  if (d === null || d === INVALID) return null;
+  const text = d.toISOString().slice(0, 10);
+  return text >= todayEastern() ? text : null;
+}
+
+type OfferDecision = {
+  answer: "accepted" | "declined" | "unclear" | null;
+  token: string | null;
+  kind: OfferKind | null;
+  offeredIds: string[];
+  acceptIds: string[];
+  reasons: Map<string, string>;
+};
+
+// Block LAUNCH2. What the customer said to the offer the store sent back:
+// { id, accept: [ids] } from the Add buttons, { id, decline: true }, or just
+// { id } (or the id as a string) to read the customer's words. A forged,
+// expired or unknown offer is ignored. Only items still offerable to this
+// party (age, date) can be accepted.
+function decideOnOffer(value: unknown, lastUser: string, secret: string, offerById: Map<string, { id: string; name: string }>): OfferDecision {
+  const none: OfferDecision = { answer: null, token: null, kind: null, offeredIds: [], acceptIds: [], reasons: new Map() };
+  const raw = typeof value === "string" ? { id: value } : value && typeof value === "object" ? (value as { id?: unknown; accept?: unknown; decline?: unknown; reasons?: unknown }) : null;
+  if (!raw || typeof raw.id !== "string" || !secret) return none;
+  const read = readOffer(raw.id, secret);
+  if (!read) return none;
+  const offeredIds = read.ids.filter((id) => offerById.has(id));
+  const base = { token: raw.id, kind: read.kind, offeredIds, reasons: new Map(read.ids.map((id, i) => [id, read.reasons[i] ?? ""])) };
+  if (Array.isArray(raw.accept)) {
+    const wanted = new Set(raw.accept.filter((x): x is string => typeof x === "string"));
+    const acceptIds = read.ids.filter((id) => wanted.has(id) && offerById.has(id));
+    return { ...base, answer: wanted.size === 0 ? "declined" : "accepted", acceptIds };
+  }
+  if (raw.decline === true) return { ...base, answer: "declined", acceptIds: [] };
+  const items = offeredIds.map((id) => ({ id, name: (offerById.get(id) as { name: string }).name }));
+  if (items.length === 0) return none;
+  const said = readOfferAnswer(lastUser, { kind: read.kind, items });
+  if (said.answer === "all") return { ...base, answer: "accepted", acceptIds: offeredIds };
+  if (said.answer === "some") return { ...base, answer: "accepted", acceptIds: said.ids };
+  if (said.answer === "no") return { ...base, answer: "declined", acceptIds: [] };
+  if (said.answer === "unclear") return { ...base, answer: "unclear", acceptIds: [] };
+  return none;
+}
+
+// The offer as the store reads it, built field by field.
+function publicOffer(id: string, kind: OfferKind, picked: { id: string; reason: string }[], catalogById: Map<string, Item>, guestCount: number | null) {
+  const lines = picked.flatMap((p) => {
+    const item = catalogById.get(p.id);
+    return item ? [{ item, reason: p.reason }] : [];
+  });
+  const { total, guestCountNeeded } = totalOf(
+    lines.map(({ item }) => ({ id: item.id, name: item.name, price: item.price === null ? null : Number(item.price), priceUnit: item.priceUnit, quantity: 1, perGuest: isPerGuestUnit(item.priceUnit) })),
+    guestCount,
+  );
+  return {
+    id,
+    kind,
+    question: OFFER_QUESTIONS[kind],
+    items: lines.map(({ item, reason }) => ({ id: item.id, name: item.name, price: item.price === null ? null : Number(item.price), priceUnit: item.priceUnit, photoUrl: item.photoUrl, reason })),
+    total,
+    ...(guestCountNeeded ? { guestCountNeeded: true } : {}),
+  };
+}
 
 // Block LAUNCH1. The store may send the event address with an Ask GO message
 // (placeId from its suggestions, or typed text). Then the delivery area is

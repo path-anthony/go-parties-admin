@@ -104,7 +104,9 @@ app.use("/api/webhooks/stripe", express.raw({ type: "*/*", limit: "1mb" }));
 // Public write routes parse a small body first (body-parser skips a body that
 // is already parsed), so a flood of big requests is refused early.
 // Block FIX1: the conversation plus the current cart.
-app.use("/api/recommend", express.json({ limit: "32kb" }));
+// Block LAUNCH2: 30 messages of up to 500 characters, the cart and a signed
+// lineup offer (up to 20 ids with reasons) fit comfortably.
+app.use("/api/recommend", express.json({ limit: "48kb" }));
 app.use("/api/bookings/direct", express.json({ limit: "50kb" }));
 app.use("/api/bookings/tier", express.json({ limit: "20kb" }));
 // Block FIX1: room for the Ask GO chat the store may send with it.
